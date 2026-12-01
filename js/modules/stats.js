@@ -322,9 +322,12 @@
        aucune humeur ni activité notée depuis 7 jours, il accuserait
        à tort. On ne l'affiche alors pas. */
     const cut = Date.now() - 7 * 86400e3;
+    /* Seuls les moments vécus comptent ('humeur' via Mood.logFait,
+       'activite') : un tirage ('tirage', 'humeur-tire') n'est qu'une
+       proposition et ne remplit ni ne vide aucune source. */
     const noteRecemment = ['humeur', 'activite'].some((k) => Store.history(k, 400).some((h) => (h.at || 0) >= cut));
     const jours = noteRecemment ? Mood.joursSansLien() : null;
-    const vides = Object.keys(b).filter((m) => b[m] === 0);
+    const vides = noteRecemment ? Object.keys(b).filter((m) => b[m] === 0) : [];
 
     const cartes = Object.keys(MOODS.MOLECULES).map((m) => {
       const mol = MOODS.MOLECULES[m], v = Math.round(b[m]);
@@ -457,12 +460,14 @@
   const LABELS = {
     activite: 'Activités', etablissement: 'Adresses', aliment: 'Délices',
     cadeau: 'Cadeaux', media: 'Films et séries', meal: 'Repas',
-    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Recettes'
+    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Recettes',
+    tirage: 'Idées tirées', 'humeur-tire': 'Humeurs proposées', humeur: 'Moments vécus'
   };
   const PHOTO_FAM = {
     activite: 'activite', etablissement: 'restaurant', aliment: 'grocery shelf food',
     cadeau: 'gift wrapped present', media: 'cinema seats screen', meal: 'plate of food',
-    tenue: 'clothing rack', calendrier: 'calendar planning', 'codex-open': 'cuisine'
+    tenue: 'clothing rack', calendrier: 'calendar planning', 'codex-open': 'cuisine',
+    tirage: 'activite', 'humeur-tire': 'friends outdoors', humeur: 'friends outdoors'
   };
 
   function ouvrirHistorique() {
@@ -494,7 +499,8 @@
   }
 
   const iconFor = (k) => ({ activite: 'activity', etablissement: 'pin', aliment: 'fork', cadeau: 'gift',
-    media: 'film', meal: 'plate', tenue: 'shirt', calendrier: 'calendar', 'codex-open': 'coffee' })[k] || 'clock';
+    media: 'film', meal: 'plate', tenue: 'shirt', calendrier: 'calendar', 'codex-open': 'coffee',
+    tirage: 'activity', 'humeur-tire': 'users', humeur: 'users' })[k] || 'clock';
 
   App.register('stats', { mount: mount });
   global.Stats = { mount };

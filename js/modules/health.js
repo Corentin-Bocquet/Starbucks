@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Sante
+   EVER : Sante
 
    Point d'honnetete, ecrit une fois pour toutes : HealthKit est
    une API native iOS. Aucune page web, aucune PWA, aucun
@@ -448,7 +448,7 @@
       ['Poids', poids, 'poids', 'weight', agePoids]
     ];
     return '<div class="section" style="padding-top:10px"><div class="mesures">' + T.map((t) =>
-      '<button class="mesure avecvis" data-detail="' + t[3] + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
+      '<button class="mesure avecvis" data-detail="' + t[3] + '" data-label="' + UI.attr(t[0]) + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
       '<span class="mtx"><small>' + t[0] + '</small>' + valeur(t[1]) +
         (t[4] ? '<small class="muted" style="font-size:11px">' + UI.esc(t[4]) + '</small>' : '') +
       '</span></button>').join('') + '</div></div>';
@@ -576,9 +576,9 @@
       '<div class="stats" style="margin-top:12px">' +
         stat('Sommeil', d.sleep != null ? UI.fmt.dur(d.sleep) : '–', 'moon') +
         stat('FC repos', d.hrRest != null ? Math.round(d.hrRest) + ' bpm' : '–', 'pulse') +
-        stat('VFC', d.hrv != null ? Math.round(d.hrv) + ' ms' : '—', 'pulse') +
-        stat('Distance', d.distance != null ? UI.fmt.km(d.distance) : '—', 'map') +
-        stat('Étages', d.floors != null ? UI.fmt.n(d.floors) : '—', 'activity') +
+        stat('VFC', d.hrv != null ? Math.round(d.hrv) + ' ms' : '–', 'pulse') +
+        stat('Distance', d.distance != null ? UI.fmt.km(d.distance) : '–', 'map') +
+        stat('Étages', d.floors != null ? UI.fmt.n(d.floors) : '–', 'activity') +
         stat('Poids', d.weight != null ? d.weight.toFixed(1).replace('.', ',') + ' kg' : lastKnown('weight'), 'scale') +
       '</div></div>';
   }
@@ -997,8 +997,8 @@
     });
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => acts[b.dataset.act] && acts[b.dataset.act]());
     root.querySelectorAll('[data-detail]').forEach((b) => {
-      b.onclick = () => detailMetrique(b.dataset.detail);
-      b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detailMetrique(b.dataset.detail); } };
+      b.onclick = () => detailMetrique(b.dataset.detail, b.dataset.label);
+      b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detailMetrique(b.dataset.detail, b.dataset.label); } };
     });
   }
 
@@ -1015,7 +1015,7 @@
      On ne garde que les jours renseignes, sinon la moyenne ment et
      la courbe plonge chaque fois qu'on oublie de saisir.
      ============================================================ */
-  function detailMetrique(cle) {
+  function detailMetrique(cle, libelle) {
     const m = metrique(cle);
     if (!m) return;
     const lire = (n) => lastDays(n)
@@ -1028,7 +1028,8 @@
     let serie = lire(portee);
     if (!serie.length) {
       const der = dernierJour(cle);
-      if (!der) { UI.toast('Aucune mesure de ' + m.nom.toLowerCase() + ' pour l\'instant'); return; }
+      /* Le nom garde sa casse (« Cœur au repos », « VO2 max »). */
+      if (!der) { UI.toast((libelle || m.nom) + ' : aucune mesure pour l\'instant'); return; }
       portee = Math.round((new Date(UI.day.today() + 'T12:00:00') - new Date(der.day + 'T12:00:00')) / 86400e3) + 1;
       portee = Math.max(range, Math.min(3650, portee + 30));
       serie = lire(portee);
@@ -1511,7 +1512,34 @@
         INSIGHT_SCHEMA, { cache: false, temperature: 0.5 });
       Store.set('healthInsight', { at: Date.now(), data: res, ferme: false });
       render();
-    } catch (e) { UI.echecIA(e, { titre: "Le bilan de forme n'a pas pu être fait", reessayer: () => insight() }); }
+    } catch (e) {
+      UI.echecIA(e, {
+        titre: "Le bilan de forme n'a pas pu être fait",
+        reessayer: () => insight(),
+        repli: { nom: 'Voir mes mesures', faire: () => mesMesures() }
+      });
+    }
+  }
+
+  /* Repli sans IA : le bilan chiffré calculé sur l'appareil et la
+     dernière valeur connue de chaque mesure. Un appui ouvre sa courbe. */
+  function mesMesures() {
+    const L = bilanChiffre();
+    const lignes = METRIQUES.map((m) => ({ m: m, d: dernierJour(m.cle) })).filter((x) => x.d);
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px">Mes mesures</h2>' +
+      (L.length ? '<div class="panel" style="margin-top:10px">' + bilanHtml(L) + '</div>' : '') +
+      (lignes.length
+        ? '<div class="list" style="margin-top:12px">' + lignes.map((x) =>
+            '<button class="rowitem" style="width:100%;text-align:left" data-mesure="' + UI.attr(x.m.cle) + '">' +
+              '<span class="tx"><b style="font-weight:600">' + UI.esc(x.m.nom) + '</b>' +
+              '<small>' + UI.esc(String(x.m.fmt(Number(x.d[x.m.cle])))) + (x.m.unite ? ' ' + UI.esc(x.m.unite) : '') +
+              ' · ' + UI.esc(x.d.day === UI.day.today() ? 'aujourd\'hui' : x.d.day.split('-').reverse().join('/')) + '</small></span>' +
+              Icon('chevron', 16) + '</button>').join('') + '</div>'
+        : UI.empty('pulse', 'Aucune mesure', 'Importe tes données Santé ou saisis une valeur pour commencer.')) +
+      (L.length ? '' : '<p class="muted" style="font-size:11px;margin-top:10px">Une lecture de tendance, pas un avis médical.</p>') +
+      '</div>',
+      { onMount: (sh) => sh.querySelectorAll('[data-mesure]').forEach((b) => b.onclick = () => { UI.closeSheet(); setTimeout(() => detailMetrique(b.dataset.mesure), 200); }) });
   }
 
   /* Expose pour les autres modules. */

@@ -1,4 +1,4 @@
-/* EVER — Configuration du Codex : assistant 3 étapes, palettes, héros. */
+/* EVER : Configuration du Codex : assistant 3 étapes, palettes, héros. */
 /* Assistant de choix : 3 étapes par onglet, 2 à 6 options par étape.
    La norme des "product finders" du web est 3 à 5 étapes ; on reste à 3 pour ne pas lasser. */
 const ANY = {v:null, n:'Peu importe', s:'Montre-moi tout', img:'ck-bar-non'};

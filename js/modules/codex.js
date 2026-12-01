@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Codex : Cafe, Bar, Recettes
+   EVER : Codex : Cafe, Bar, Recettes
 
    Reprise du moteur d'origine (assistant en trois étapes, fiches,
    stock, favoris, export) avec quatre changements :
@@ -58,8 +58,35 @@
   function completer(c) {
     const x = Object.assign({}, c);
     if (!x.sk || !x.sk.length) x.sk = skDepuis(x.tab, x.ing);
-    if (x.tab === 'sb' && !x.gour) x.gour = gourDe(x.kcal);
-    if (x.tab === 'ck' && !x.alcool) x.alcool = 'autre';
+    /* Ancien tag sans accent. */
+    if (Array.isArray(x.tag)) x.tag = x.tag.map((t) => t === 'Ma creation' ? 'Ma création' : t);
+    if (x.tab === 'sb') {
+      if (!x.gour) x.gour = gourDe(x.kcal);
+      /* Base absente : du café dès qu'il y a de la caféine, sinon
+         déduite du nom et des ingrédients. */
+      if (!x.base) {
+        const txt = Vis.norm((x.nom || '') + ' ' + (x.ing || []).map((i) => i.n).join(' '));
+        x.base = (x.caf || 0) > 0 || /cafe|espresso|cold brew|ristretto/.test(txt) ? 'cafe'
+          : /matcha|the |chai|earl grey|the$/.test(txt) ? 'the'
+          : /fruit|citron|fraise|mangue|passion|framboise|peche|ananas|limonade/.test(txt) ? 'fruit' : 'lait';
+      }
+    }
+    if (x.tab === 'ck') {
+      if (!x.alcool) x.alcool = 'autre';
+      /* Humeur absente : déduite des ingrédients, pour que la
+         création ne disparaisse pas à cette étape de l'assistant. */
+      if (!x.humeur || ![].concat(x.humeur).length) {
+        const txt = Vis.norm((x.nom || '') + ' ' + (x.desc || '') + ' ' + (x.ing || []).map((i) => i.n).join(' '));
+        const h = [];
+        if (/ananas|passion|mangue|coco|tropical|goyave/.test(txt)) h.push('tropical');
+        if (/creme|coco|chocolat|cafe|lait|vanille|baileys/.test(txt)) h.push('gourmand');
+        if (/champagne|prosecco|cremant|petillant/.test(txt)) h.push('chic');
+        if (/citron|menthe|tonic|soda|eau gazeuse|pamplemousse|concombre/.test(txt)) h.push('frais');
+        if (/bitter|campari|vermouth|amer|whisky|bourbon/.test(txt)) h.push('corse');
+        x.humeur = h.length ? h : ['frais'];
+      }
+      if (!x.abv || x.abv === '?') x.abv = 'degré inconnu';
+    }
     if (x.tab === 'mm') {
       if (!x.moment) x.moment = x.cat === 'mamie-sucre' ? 'dessert' : 'plat';
       if (!x.mode) x.mode = /sans/i.test(x.four || '') ? 'sansfour' : 'four';
@@ -177,11 +204,20 @@
   const KEY = (d) => S.tab + ':' + d.id;
   const favBtn = (k) => '<button class="fav ' + (S.fav.has(k) ? 'on' : '') + '" data-fav="' + UI.attr(k) + '" aria-label="J\'aime">' + Icon('heart', 18) + '</button>';
 
+  /* Carte ouvrable au clavier : la carte contient déjà le bouton
+     coeur, elle ne peut donc pas être un <button> elle-même. */
+  const A11Y = (d) => ' role="button" tabindex="0" aria-label="' + UI.attr('Ouvrir ' + (d.nom || '')) + '"';
+  function activable(c) {
+    c.onkeydown = (e) => {
+      if (e.target !== c) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openIt(c.dataset.id); }
+    };
+  }
   function card(d) {
     const k = KEY(d), ms = missing(d, S.tab);
     const stockBadge = estCreation(d) ? '<span class="badge sec">Ma création</span>'
       : ms.length ? '<span class="badge miss">Il manque ' + ms.length + '</span>' : '';
-    if (S.tab === 'sb') return '<div class="card" data-id="' + UI.attr(d.id) + '">' +
+    if (S.tab === 'sb') return '<div class="card" data-id="' + UI.attr(d.id) + '"' + A11Y(d) + '>' +
       (!estCreation(d) && BADGE[d.statut] ? '<span class="badge ' + (BCLS[d.statut] || '') + '">' + BADGE[d.statut] + '</span>' : stockBadge) +
       favBtn(k) +
       (estCreation(d) ? vignetteCreation(d, 'sb') : '<div class="ph"><img loading="lazy" src="' + IMG[d.id] + '" alt=""></div>') +
@@ -189,14 +225,14 @@
       '<div class="tags">' + d.tag.slice(0, 2).map((t, i) => '<span class="tg ' + (i ? 'b' : '') + '">' + UI.esc(t) + '</span>').join('') + '</div>' +
       '<div class="meta"><span><b>' + d.kcal + '</b> kcal</span><span><b>' + d.caf + '</b> mg caf.</span></div></div></div>';
 
-    if (S.tab === 'ck') return '<div class="card" data-id="' + UI.attr(d.id) + '">' +
+    if (S.tab === 'ck') return '<div class="card" data-id="' + UI.attr(d.id) + '"' + A11Y(d) + '>' +
       (ms.length ? stockBadge : '<span class="badge ok">Réalisable</span>') + favBtn(k) +
       (estCreation(d) ? vignetteCreation(d, 'ck') : IMG['ck-' + d.id] ? '<div class="ph"><img loading="lazy" src="' + IMG['ck-' + d.id] + '" alt=""></div>' : vignetteCK(d)) +
       '<div class="bd"><h3>' + d.ico + ' ' + UI.esc(d.nom) + '</h3>' +
       '<div class="tags">' + d.tag.slice(0, 2).map((t, i) => '<span class="tg ' + (i ? 'b' : '') + '">' + UI.esc(t) + '</span>').join('') + '</div>' +
-      '<div class="meta"><span><b>' + UI.esc(d.abv) + '</b> d\'alcool</span><span><b>' + UI.esc(d.temps) + '</b></span></div></div></div>';
+      '<div class="meta"><span>' + (/\d/.test(d.abv || '') ? '<b>' + UI.esc(d.abv) + '</b> d\'alcool' : '<b>' + UI.esc(d.abv || 'degré inconnu') + '</b>') + '</span><span><b>' + UI.esc(d.temps) + '</b></span></div></div></div>';
 
-    return '<div class="card wide" data-id="' + UI.attr(d.id) + '">' + stockBadge + favBtn(k) +
+    return '<div class="card wide" data-id="' + UI.attr(d.id) + '"' + A11Y(d) + '>' + stockBadge + favBtn(k) +
       (estCreation(d) ? vignetteCreation(d, 'mm') : '<div class="ph"><img loading="lazy" src="' + IMG['mm-' + (d.img || 'crepes-bocuse')] + '" alt=""></div>') +
       '<div class="bd"><h3>' + d.emoji + ' ' + UI.esc(d.nom) + '</h3>' +
       '<div class="tags">' + d.tag.slice(0, 2).map((t, i) => '<span class="tg ' + (i ? 'b' : '') + '">' + UI.esc(t) + '</span>').join('') + '</div>' +
@@ -206,6 +242,7 @@
   function bindCards(el) {
     el.querySelectorAll('.card').forEach((c) => {
       c.onclick = (e) => { if (e.target.closest('[data-fav]')) return; openIt(c.dataset.id); };
+      activable(c);
     });
     el.querySelectorAll('[data-fav]').forEach((b) => {
       b.onclick = (e) => {
@@ -315,7 +352,7 @@
     const k = KEY(d), on = S.fav.has(k);
     const img = mmImg(d);
     const mo = (WIZ.mm[0].opts.find((o) => o.v === d.moment) || {}).n || '';
-    return '<div class="rcarte' + (grande ? ' grande' : '') + '" data-id="' + UI.attr(d.id) + '">' +
+    return '<div class="rcarte' + (grande ? ' grande' : '') + '" data-id="' + UI.attr(d.id) + '"' + A11Y(d) + '>' +
       (img ? '<img class="rp" src="' + img + '" alt="" loading="lazy">' : vignetteCreation(d, 'mm')) +
       '<span class="fonte"></span>' +
       '<button class="coeur' + (on ? ' on' : '') + '" data-fav="' + UI.attr(k) + '" aria-label="J\'aime">' + Icon('heart', 17) + '</button>' +
@@ -349,6 +386,7 @@
     });
     app.querySelectorAll('.rcarte').forEach((c) => {
       c.onclick = (e) => { if (e.target.closest('[data-fav]')) return; openIt(c.dataset.id); };
+      activable(c);
     });
   }
 
@@ -836,7 +874,7 @@
       const hum = [].concat(res.humeur || []).filter((h) => permis('ck', 'humeur', h));
       Object.assign(base, {
         ico: '', verre: res.verre || 'Highball', tech: res.tech || 'Construit',
-        abv: res.abv || '?', temps: res.temps || '5 min',
+        abv: res.abv || 'degré inconnu', temps: res.temps || '5 min',
         alcool: permis('ck', 'alcool', res.alcool) || 'autre',
         humeur: hum.length ? hum : null
       });
@@ -943,7 +981,7 @@
   function sheetSB(d) {
     const b = estCreation(d) ? 'Ma création' : BADGE[d.statut];
     return (estCreation(d) ? bandeauCreation(d, 'sb') : mimg(IMG[d.id])) + '<div class="mbody">' +
-      '<div class="mcat">' + CATOBJ[d.cat].ico + ' ' + UI.esc(CATNAME[d.cat]) + (b ? ' · ' + b : '') + '</div><h2>' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
+      '<div class="mcat">' + ((CATOBJ[d.cat] || {}).ico || '') + ' ' + UI.esc(CATNAME[d.cat] || '') + (b ? ' · ' + b : '') + '</div><h2>' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
       '<div class="nums"><div class="num"><b>' + d.kcal + '</b><span>kcal (Grande)</span></div>' +
       '<div class="num"><b>' + d.caf + '</b><span>mg caféine</span></div>' +
@@ -960,7 +998,7 @@
 
   function sheetCK(d) {
     return (estCreation(d) ? bandeauCreation(d, 'ck') : IMG['ck-' + d.id] ? mimg(IMG['ck-' + d.id]) : bandeauCK(d)) + '<div class="mbody">' +
-      '<div class="mcat">' + CATOBJ[d.cat].ico + ' ' + UI.esc(CATNAME[d.cat]) + '</div><h2>' + d.ico + ' ' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
+      '<div class="mcat">' + ((CATOBJ[d.cat] || {}).ico || '') + ' ' + UI.esc(CATNAME[d.cat] || '') + '</div><h2>' + d.ico + ' ' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
       '<div class="nums"><div class="num"><b>' + UI.esc(d.verre) + '</b><span>à servir dans' + UI.hint(VERRES, 'Les verres') + '</span></div>' +
       '<div class="num"><b>' + UI.esc(d.tech) + '</b><span>façon de faire' + UI.hint(TECHS, 'Les gestes') + '</span></div>' +
@@ -979,7 +1017,7 @@
   function sheetMM(d) {
     const img = IMG['mm-' + (d.img || 'crepes-bocuse')];
     return (estCreation(d) ? bandeauCreation(d, 'mm') : mimg(img, true)) + '<div class="mbody">' +
-      '<div class="mcat">' + CATOBJ[d.cat].ico + ' ' + UI.esc(CATNAME[d.cat]) + '</div><h2>' + d.emoji + ' ' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
+      '<div class="mcat">' + ((CATOBJ[d.cat] || {}).ico || '') + ' ' + UI.esc(CATNAME[d.cat] || '') + '</div><h2>' + d.emoji + ' ' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
       '<div class="nums"><div class="num"><b>' + UI.esc(d.temps) + '</b><span>durée</span></div>' +
       '<div class="num"><b>' + UI.esc(d.portions) + '</b><span>pour</span></div>' +

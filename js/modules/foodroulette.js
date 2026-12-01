@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Aliments : "Qu'est-ce qu'on mange ?"
+   EVER : Aliments : "Qu'est-ce qu'on mange ?"
 
    La liste appartient a l'utilisateur : tout est modifiable.
    Le résultat de la roue se consigne en un geste dans le journal
@@ -305,13 +305,72 @@
     render();
   }
 
+  /* Choix fait sur l'appareil, sans IA : on part du poids habituel
+     (favori, goûts appris, récence, heure) et on l'ajuste selon ce
+     qui reste dans la journée et la famille déjà mangée. */
+  const FAMILLE = { sale: 'de salé', sucre: 'de sucré', boisson: 'de boisson', alcool: 'd\'alcool', commander: 'de plat à commander' };
+  function choixLocal(list) {
+    const g = global.Food ? Food.goals() : { kcal: 2400, prot: 150 };
+    const t = global.Food ? Food.totals(Food.entries()) : { kcal: 0, prot: 0 };
+    const reste = (g.kcal || 2400) - t.kcal;
+    const manqueProt = t.prot < (g.prot || 150) * 0.6;
+    const h = new Date().getHours();
+    /* Familles déjà choisies aujourd'hui à la roue : on varie. */
+    const debut = new Date(); debut.setHours(0, 0, 0, 0);
+    const parId = {};
+    list.forEach((f) => { parId[f.id] = f; });
+    const dejaCat = {};
+    const recents = Reco.recentMap('aliment', 1);
+    Object.keys(recents).forEach((id) => {
+      const ts = recents[id];
+      if (ts >= debut.getTime() && parId[id]) dejaCat[parId[id].cat] = (dejaCat[parId[id].cat] || 0) + 1;
+    });
+    const score = (f) => {
+      let x = weightOf(f);
+      if (manqueProt && f.cat === 'sale') x *= 1.6;
+      if (reste < 300) {
+        if (f.cat === 'sucre' || f.cat === 'alcool' || f.cat === 'commander') x *= 0.3;
+        if (f.cat === 'boisson') x *= 1.4;
+      } else if (reste > 900 && (f.cat === 'sale' || f.cat === 'commander')) x *= 1.3;
+      if (dejaCat[f.cat]) x *= Math.pow(0.6, dejaCat[f.cat]);
+      return Math.max(1, x);
+    };
+    const f = Roulette.pick(list, { weight: score, sharpness: 2.4 });
+    const bits = [];
+    if (reste > 0) bits.push('il te reste environ ' + Math.round(reste) + ' kcal');
+    else bits.push('ton quota de calories est atteint');
+    if (manqueProt) bits.push('il te manque des protéines');
+    const fam = FAMILLE[f.cat];
+    if (fam && !dejaCat[f.cat]) bits.push('pas encore ' + fam + ' aujourd\'hui');
+    return { f: f, pourquoi: bits.join(', ') + '.' };
+  }
+
+  async function montrerChoix(f, pourquoi, note) {
+    const hote = await avecRoue();
+    const box = hote.querySelector('[data-result]');
+    box.innerHTML = card(f).replace('</h3>', '</h3><div class="rwhy" style="margin-top:10px"><b>Pourquoi ? </b>' + UI.esc(pourquoi) + '</div>' +
+      (note ? '<div class="muted" style="font-size:12px;margin-top:6px">' + UI.esc(note) + '</div>' : ''));
+    bindCard(box, f);
+    Store.log('aliment', { id: f.id, label: f.nom });
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   async function aiPick() {
-    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "Choisir pour toi demande une clé IA" });
+    const items = pool();
+    if (!items.length) { UI.toast('Ta liste est vide'); return; }
+    /* Sans IA (pas de clé, ou échec), le choix se fait sur l'appareil :
+       jamais une simple erreur. */
+    const repli = (raison) => {
+      const c = choixLocal(items);
+      return montrerChoix(c.f, c.pourquoi, raison);
+    };
+    if (!AI.available()) return repli('Choix fait sur ton appareil, sans IA.');
     const g = Food.goals(), t = Food.totals(Food.entries());
-    const list = pool().map((f) => f.nom).slice(0, 120);
+    const list = items.map((f) => f.nom).slice(0, 120);
     UI.openSheet('<div class="mbody">' + UI.thinking('Je regarde ta journée…') + '</div>');
+    let res = null;
     try {
-      const res = await AI.json(
+      res = await AI.json(
         "Choisis dans cette liste ce qui va le mieux maintenant.\n\n" +
         "LISTE : " + list.join(' | ') + "\n\n" +
         "Déjà mange aujourd'hui : " + Math.round(t.kcal) + " kcal sur " + g.kcal + ", " + Math.round(t.prot) + " g de protéines sur " + g.prot + ".\n" +
@@ -319,14 +378,11 @@
         "Choisis exactement un aliment de la liste, et explique en une phrase, sans flatterie.",
         AI.T.obj({ choix: AI.T.str('Nom exact repris de la liste'), pourquoi: AI.T.str('Une phrase') }),
         { cache: false, temperature: 0.8 });
-      const found = pool().find((f) => f.nom.toLowerCase() === String(res.choix).toLowerCase()) || pool()[0];
-      UI.closeSheet();
-      const hote = await avecRoue();
-      const box = hote.querySelector('[data-result]');
-      box.innerHTML = card(found).replace('</h3>', '</h3><div class="rwhy" style="margin-top:10px"><b>Pourquoi ? </b>' + UI.esc(res.pourquoi) + '</div>');
-      bindCard(box, found);
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } catch (e) { UI.closeSheet(); UI.echecIA(e, { titre: "Le choix n'a pas pu être fait" }); }
+    } catch (e) { res = null; }
+    UI.closeSheet();
+    const found = res && items.find((f) => f.nom.toLowerCase() === String(res.choix || '').trim().toLowerCase());
+    if (!found) return repli("L'IA n'a pas pu choisir : choix fait sur ton appareil.");
+    return montrerChoix(found, res.pourquoi || 'choisi selon ta journée.');
   }
 
   App.register('foods', { mount: mount });

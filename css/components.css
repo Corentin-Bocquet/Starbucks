@@ -3054,3 +3054,21 @@ html, body { overflow-x: clip; max-width: 100%; }
 /* La feuille reçoit le focus à l'ouverture (lecteur d'écran,
    clavier) : pas d'anneau sur la feuille elle-même. */
 .sheet:focus { outline: none; }
+
+/* ============================================================
+   48. Sortir : en-tête et bouton du guide
+
+   Les pastilles de l'en-tête (lieu, météo, idées, distance) vont
+   à la ligne à 390 px au lieu de couper « 50 km » au bord droit.
+   La classe .pucesact remplace .row, que finition.css force sur
+   une seule ligne défilante.
+
+   Le bouton du guide tient sur toute la largeur : l'icône à
+   gauche, la flèche à droite, le nom coupé proprement s'il est long.
+   ============================================================ */
+.tete-act > .pucesact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tete-act > .pucesact > .chip { flex: none; max-width: 100%; }
+.btn.guidebtn { margin-top: 8px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; padding: 0 14px 0 16px; }
+.btn.guidebtn .gico { display: inline-flex; align-items: center; flex: none; }
+.btn.guidebtn .gfleche { opacity: .55; }
+.btn.guidebtn .gnom { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

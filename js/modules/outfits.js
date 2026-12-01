@@ -68,12 +68,32 @@
   }
 
   /* Ce qui, dans la météo, change la tenue : la température par
-     tranches de trois degrés, le type de ciel, et la pluie prévue. */
+     tranches de trois degrés et le ciel, réduit à ce qui s'habille
+     (sec, pluie, neige). Nuageux ou clair ne change rien à la
+     tenue : avant, ce seul passage relançait l'IA et les cinq
+     cartes changeaient sous les yeux. */
   const pluvieux = (wx) => !!wx && (['pluie', 'orage', 'neige'].indexOf(wx.kind) >= 0 ||
     (wx.rainProb != null && wx.rainProb >= 60));
+  const cielTenue = (wx) => !pluvieux(wx) ? 'sec' : (wx.kind === 'neige' ? 'neige' : 'pluie');
   function empreinteMeteo(wx) {
-    if (!wx) return 'sans';
-    return Math.round(wx.temp / 3) + '|' + (wx.kind || '') + '|' + (pluvieux(wx) ? 'p' : 's');
+    if (!wx || wx.temp == null) return 'sans';
+    return (Math.floor(wx.temp / 3) * 3) + '|' + cielTenue(wx);
+  }
+  /* La météo du cache vaut-elle encore ? Même ciel, et moins de
+     trois degrés d'écart avec la température qui a servi : un degré
+     de plus à la frontière d'une tranche ne recompose rien. Lit aussi
+     l'ancienne empreinte « tranche|ciel|p ou s ». */
+  function memeMeteo(jour, wx) {
+    if (!wx || wx.temp == null) return true;           /* rien de mieux à proposer */
+    if (!jour.meteo || jour.meteo === 'sans') return false;
+    const bits = String(jour.meteo).split('|');
+    let temp = jour.temp, ciel = bits[1];
+    if (bits.length === 3) {                            /* ancienne empreinte */
+      ciel = bits[2] === 'p' ? (bits[1] === 'neige' ? 'neige' : 'pluie') : 'sec';
+      if (temp == null) temp = Number(bits[0]) * 3;
+    }
+    if (temp == null) temp = Number(bits[0]) + 1;
+    return ciel === cielTenue(wx) && Math.abs(wx.temp - temp) < 3;
   }
 
   function render() {
@@ -134,10 +154,16 @@
 
   /* L'IA n'a pas pu inventer : on le dit, avec de quoi repartir. */
   function carteErreurIA(err) {
-    const cle = err.code === 'NO_KEY' || err.code === 'BAD_KEY';
+    /* Une clé refusée alors que le serveur d'EVER prend le relais
+       n'est pas une affaire de clé : l'IA passe par le serveur, qui
+       n'a pas répondu. On propose alors de réessayer, sans parler de
+       clé. Sans serveur, une clé refusée se corrige dans les réglages. */
+    const viaServeur = global.AI && AI.status && AI.status() === 'serveur';
+    const cle = err.code === 'NO_KEY' || (err.code === 'BAD_KEY' && !viaServeur);
+    const titre = err.code === 'BAD_KEY' && cle ? 'La clé IA a été refusée'
+      : (cle ? 'Inventer des tenues demande une clé IA' : 'Impossible d\'inventer les tenues');
     return '<div class="panel" style="text-align:center;margin-top:14px" data-erreur-ia>' +
-      '<b style="display:block;font-size:16px;margin-bottom:6px">' +
-        (cle ? 'Inventer des tenues demande une clé IA' : 'Impossible d\'inventer les tenues') + '</b>' +
+      '<b style="display:block;font-size:16px;margin-bottom:6px">' + titre + '</b>' +
       '<p class="muted" style="font-size:13px;margin-bottom:12px">' + UI.esc(err.message) + '</p>' +
       '<div class="row" style="gap:8px">' +
         (cle
@@ -341,7 +367,7 @@
   function jourValable(jour, mode) {
     if (!jour || jour.day !== UI.day.today() || jour.mode !== mode) return false;
     if (jour.touche) return true;
-    return jour.meteo === empreinteMeteo(ctx && ctx.weather);
+    return memeMeteo(jour, ctx && ctx.weather);
   }
 
   async function composerLeJour(force) {
@@ -352,7 +378,9 @@
     if (mode === 'penderie') {
       if (garments().length < 3) return;
       const tenues = SEED.MOODS.map((m) => tenueDepuisPenderie(m.id)).filter(Boolean);
-      Store.set('tenuesJour', { day: UI.day.today(), mode: mode, meteo: empreinteMeteo(ctx && ctx.weather), tenues: tenues });
+      const wxj = ctx && ctx.weather;
+      Store.set('tenuesJour', { day: UI.day.today(), mode: mode, meteo: empreinteMeteo(wxj),
+        temp: wxj && wxj.temp != null ? wxj.temp : null, tenues: tenues });
       render();
       return;
     }
@@ -455,6 +483,7 @@
       erreurJour = null;
       Store.set('tenuesJour', {
         day: UI.day.today(), mode: 'inventer', meteo: empreinteMeteo(wx),
+        temp: wx && wx.temp != null ? wx.temp : null,
         touche: seulement ? true : undefined, tenues: tenues
       });
       if (root && root.isConnected) render();
@@ -488,7 +517,7 @@
     const neuve = tenueDepuisPenderie(mood);
     if (!neuve) { UI.toast('Pas assez de pièces pour ce style'); return; }
     Store.set('tenuesJour', {
-      day: jour.day, mode: 'penderie', meteo: jour.meteo, touche: true,
+      day: jour.day, mode: 'penderie', meteo: jour.meteo, temp: jour.temp, touche: true,
       tenues: jour.tenues.map((t) => t.mood === mood ? neuve : t)
     });
     render();
@@ -1074,12 +1103,14 @@
   ];
   const CHALEURS = ['Très léger', 'Léger', 'Moyen', 'Chaud', 'Très chaud'];
 
-  function openGarment(id) {
+  function openGarment(id, brouillon) {
     const g = Store.find('garments', id);
     if (!g) return;
 
-    /* Copie de travail : on n'ecrit dans le stock qu'a l'enregistrement. */
-    const w = {
+    /* Copie de travail : on n'ecrit dans le stock qu'a l'enregistrement.
+       Un brouillon (repli apres un echec de l'IA) reprend la saisie
+       en cours au lieu de la perdre. */
+    const w = brouillon || {
       nom: g.nom || '',
       slot: g.slot || 'haut',
       couleurs: (g.couleurs && g.couleurs.length ? g.couleurs.slice() : ['#888888']),
@@ -1231,8 +1262,18 @@
         });
       };
 
+      /* Sans IA, on garde la main : le repli rouvre la fiche avec ce
+         qui a deja ete saisi, le curseur dans le nom. */
+      const aLaMain = () => {
+        relire();
+        const copie = JSON.parse(JSON.stringify(w));
+        return { nom: 'Ajouter la pièce à la main', faire: () => {
+          openGarment(id, copie);
+          setTimeout(() => { const n = document.querySelector('#sheet [data-nom]'); if (n) n.focus(); }, 60);
+        } };
+      };
       sh.querySelector('[data-reia]').onclick = async () => {
-        if (!AI.available()) return UI.echecIA('NO_KEY', { titre: 'Reconnaître une pièce demande une clé IA' });
+        if (!AI.available()) return UI.echecIA('NO_KEY', { titre: 'Reconnaître une pièce demande une clé IA', repli: aLaMain() });
         /* Photos.pourIA ramene la photo en data:, qu'elle vienne de
            l'appareil ou du compte. Une URL https etait ignoree par
            l'API de vision : le modele repondait sans rien voir. */
@@ -1250,7 +1291,7 @@
           });
           redessiner();
           UI.toast('Propositions mises à jour, vérifie et enregistre');
-        } catch (e) { UI.echecIA(e, { titre: "La pièce n'a pas pu être analysée" }); }
+        } catch (e) { UI.echecIA(e, { titre: "La pièce n'a pas pu être analysée", repli: aLaMain() }); }
       };
     }
   }
@@ -1607,7 +1648,8 @@
 
   /* ---------- Génération IA de tenues ---------- */
   async function aiOutfits() {
-    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "Inventer des tenues demande une clé IA" });
+    const repliPenderie = { nom: 'Composer depuis ma penderie', faire: () => composeOutfit() };
+    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "Inventer des tenues demande une clé IA", repli: repliPenderie });
     const all = garments();
     if (all.length < 4) { UI.toast('Il faut au moins quatre pièces'); return; }
     UI.openSheet('<div class="mbody">' + UI.thinking('Association des pièces…') + '</div>');
@@ -1640,7 +1682,10 @@
       UI.toast(n + ' tenue' + (n > 1 ? 's générées' : ' générée') +
         (doublons ? ', ' + doublons + ' déjà dans tes tenues' : ''));
       view = 'tenues'; render();
-    } catch (e) { UI.closeSheet(); UI.echecIA(e, { titre: "Les tenues n'ont pas pu être générées" }); }
+    } catch (e) {
+      UI.closeSheet();
+      UI.echecIA(e, { titre: "Les tenues n'ont pas pu être générées", reessayer: aiOutfits, repli: repliPenderie });
+    }
   }
 
   /* Le portrait enregistré dans les réglages (conservé pour le

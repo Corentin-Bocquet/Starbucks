@@ -168,6 +168,12 @@
      été remplie. C'est la seule mesure de cette application qui
      mérite une alerte : le reste peut attendre. */
   function joursSansLien() {
+    /* Sans aucune trace d'usage depuis sept jours (humeur, activité,
+       tirage), on ne sait rien : pas d'alerte plutôt qu'une fausse. */
+    const cut7 = Date.now() - 7 * 86400e3;
+    const actif = ['humeur', 'activite', 'tirage', 'humeur-tire'].some((k) =>
+      Store.history(k, 50).some((h) => h.at >= cut7));
+    if (!actif) return null;
     let dernier = 0;
     Store.history('humeur', 300).forEach((h) => {
       const p = h.payload || {};

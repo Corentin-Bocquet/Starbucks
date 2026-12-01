@@ -63,6 +63,36 @@
     return (pl && pl.name) || cityName(id);
   }
 
+  /* Migration, une seule fois : avant le lieu unique, la ville de
+     Sortir etait rangee dans actPrefs.city (par exemple 'meribel').
+     Ce choix explicite devient le lieu, sinon l'utilisateur
+     retomberait sur Le Touquet sans rien comprendre. On efface la
+     vieille cle seulement une fois le lieu pose : une ville inconnue
+     hors ligne reessaie au prochain passage. */
+  let migrationEnCours = false;
+  function migrerVilleAncienne() {
+    if (!global.Ctx || migrationEnCours) return;
+    const brut = Store.get('actPrefs', {}) || {};
+    const ancienne = brut.city;
+    if (!ancienne || typeof ancienne !== 'string') return;
+    const oublier = () => {
+      const cur = Object.assign({}, Store.get('actPrefs', {}) || {});
+      delete cur.city;
+      Store.set('actPrefs', cur);
+    };
+    if (ancienne === villeCourante()) { oublier(); return; }
+    const connue = VILLES_CONNUES[ancienne];
+    if (connue) { Ctx.setPlace(Object.assign({}, connue)); oublier(); return; }
+    migrationEnCours = true;
+    Ctx.searchCity(cityName(ancienne)).then((trouve) => {
+      migrationEnCours = false;
+      if (!trouve || !trouve[0]) return;
+      Ctx.setPlace(trouve[0]);
+      oublier();
+      if (root && root.isConnected) render();
+    }).catch(() => { migrationEnCours = false; });
+  }
+
   const cities = () => {
     const set = new Map();
     Store.all('activities').forEach((a) => { if (a.city) set.set(a.city, cityName(a.city)); });
@@ -260,6 +290,7 @@
      ============================================================ */
   function mount(el) {
     root = el;
+    migrerVilleAncienne();
     /* L'humeur ne survit pas a la sortie de l'onglet : on arrive
        toujours sur une page neutre, sans sentiment pre-coche. Seule
        exception : un autre ecran (Stats, « Voir du monde ») peut en
@@ -387,10 +418,10 @@
       /* Le guide nomme sa ville (« Guide du Touquet ») et tient sur
          toute la largeur : l'icone a gauche, la fleche a droite, les
          deux centrees verticalement sur le texte. */
-      '<button class="btn block" data-act="guide" style="margin-top:8px;display:flex;align-items:center;gap:10px;justify-content:flex-start;padding:0 14px 0 16px">' +
-        '<span style="display:inline-flex;align-items:center;flex:none">' + Icon('map', 17) + '</span>' +
-        '<span style="flex:1;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Guide ' + UI.esc(prep(nomLieu(), 'de')) + '</span>' +
-        '<span style="display:inline-flex;align-items:center;flex:none;opacity:.55">' + Icon('next', 16) + '</span>' +
+      '<button class="btn block guidebtn" data-act="guide">' +
+        '<span class="gico">' + Icon('map', 17) + '</span>' +
+        '<span class="gnom">Guide ' + UI.esc(prep(nomLieu(), 'de')) + '</span>' +
+        '<span class="gico gfleche">' + Icon('next', 16) + '</span>' +
       '</button></div>';
   }
 
@@ -653,7 +684,7 @@
     const wx = ctx && ctx.weather;
     const quand = QUAND[UI.day.slot()] || "aujourd'hui";
     return '<div class="section tete-act">' +
-      '<div class="row" style="gap:8px;flex-wrap:wrap">' +
+      '<div class="pucesact">' +
         '<button class="chip" data-place>' + Icon('pin', 15) + UI.esc(nomLieu()) + Icon('next', 13) + '</button>' +
         (wx ? '<span class="chip">' + Icon(wx.icon, 15) + wx.temp + '° ' + UI.esc(quand) + '</span>' : '') +
         '<span class="chip">' + (localesEtat === 'load' ? '<span class="minispin"></span>' : '') + n + ' idée' + (n > 1 ? 's' : '') + '</span>' +
@@ -927,8 +958,14 @@
       (a.isEvent && a.source ? '<p class="muted" style="font-size:11.5px;margin-top:8px">Source : ' + UI.esc(a.source) + '</p>' : '') +
       (a.isEvent && !a.fiable ? '<div class="warn" style="margin-top:10px">Date et lieu à vérifier avant de te déplacer.</div>' : '') +
       (a.isMood && a.note ? '<div class="rwhy">' + UI.esc(a.note) + '</div>' : '') +
-      (a.isMood && a.avecQuelquun && global.Mood && Mood.estSociale(a.molecule)
-        ? '<div class="warn" style="margin-top:10px">Celle-là ne marche qu\'à plusieurs. Seul, elle ne t\'apportera rien.</div>'
+      /* avecQuelquun vaut déjà « social » pour les activités locales
+         (mood.js) : un café pour « Sans énergie » n'avertit pas. Une
+         source dédiée duo ou groupe avertit toujours, avec un mot plus
+         doux quand la tasse visée peut se remplir seul. */
+      (a.isMood && a.avecQuelquun
+        ? '<div class="warn" style="margin-top:10px">' + (global.Mood && Mood.estSociale(a.molecule)
+            ? 'Celle-là ne marche qu\'à plusieurs. Seul, elle ne t\'apportera rien.'
+            : 'Celle-là se fait avec quelqu\'un d\'autre.') + '</div>'
         : '') +
       (why ? '<div class="rwhy"><b>Pourquoi ? </b>' + UI.esc(why) + '</div>' : '') +
       '<div data-venue>' + (loading && !a.isEvent && needsVenue(a.kind) && AI.available() ? UI.thinking('Recherche des adresses…') : '') + '</div>' +
@@ -1700,5 +1737,7 @@
 
 
   App.register('activities', { mount: mount });
+  /* Des le chargement : le guide et les bons plans lisent aussi le lieu. */
+  try { migrerVilleAncienne(); } catch (e) { /* rien a migrer */ }
   global.Activities = { mount, surprise, threeIdeas, citySlug };
 })(window);

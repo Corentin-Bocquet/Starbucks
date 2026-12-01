@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Alimentation
+   EVER : Alimentation
 
    Ce que fait ce module :
      - un journal par jour, quatre moments, ajout en trois secondes
@@ -83,10 +83,32 @@
   /* ============================================================
      Rendu principal
      ============================================================ */
-  function mount(el) {
+  function mount(el, rest) {
     root = el;
     actif = true;
     render();
+    /* Raccourci de l'écran d'accueil « Scanner un repas » (#/food/scan) :
+       on lance le scan photo, puis on remet l'adresse sur #/food pour
+       qu'un redessin ou un retour ne le relance pas. */
+    if (rest && rest[0] === 'scan') {
+      try { history.replaceState(null, '', location.pathname + location.search + '#/food'); } catch (e) { /* sans effet */ }
+      setTimeout(scanRaccourci, 60);
+    }
+  }
+
+  /* Sur un ordinateur, le sélecteur de fichiers exige un clic de
+     l'utilisateur : on passe par une petite fiche avec un bouton.
+     Sur téléphone, scanFlow ouvre déjà sa propre fiche de choix. */
+  function scanRaccourci() {
+    if (!actif) return;
+    if (!AI.available()) return needKey();
+    if (matchMedia('(pointer: coarse)').matches) return scanFlow();
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px">Scanner un repas</h2>' +
+      '<p class="mdesc">Prends ou choisis une photo de ton assiette, l\'IA estime les calories et les macros.</p>' +
+      '<button class="btn primary block lg" style="margin-top:18px" data-go>' + Icon('camera', 18) + 'Choisir une photo</button>' +
+      '</div>',
+      { onMount: (sh) => { sh.querySelector('[data-go]').onclick = () => { UI.closeSheet(); setTimeout(scanFlow, 180); }; } });
   }
 
   /* Appelé par le routeur quand on quitte la page : les flèches du
@@ -1350,15 +1372,18 @@
          ligne déjà présente (même jour, moment, nom, calories) est
          ignorée. */
       const signe = (day, slot, nom, kcal) => day + '|' + slot + '|' + String(nom || '').trim().toLowerCase() + '|' + Math.round(Number(kcal) || 0);
-      const deja = new Set(Store.all('meals').map((m) => signe(m.day, m.slot, m.nom, m.kcal)));
+      /* On compte ce qui existait avant l'import : deux bananes
+         identiques dans le même fichier restent deux repas, et un
+         second import du même fichier n'en ajoute aucune. */
+      const deja = new Map();
+      Store.all('meals').forEach((m) => { const k = signe(m.day, m.slot, m.nom, m.kcal); deja.set(k, (deja.get(k) || 0) + 1); });
       let n = 0, doublons = 0;
       rows.slice(1).forEach((r) => {
         if (!r[iName]) return;
         const d = iDate >= 0 ? normDate(r[iDate]) : UI.day.today();
         const slot = iMeal >= 0 ? (slotMap[(r[iMeal] || '').toLowerCase().trim()] || 'collation') : 'collation';
         const sig = signe(d, slot, r[iName], num(r[iKcal]));
-        if (deja.has(sig)) { doublons++; return; }
-        deja.add(sig);
+        if (deja.get(sig) > 0) { deja.set(sig, deja.get(sig) - 1); doublons++; return; }
         Store.add('meals', {
           day: d, slot: slot, nom: r[iName], qty: null, unit: 'portion',
           kcal: num(r[iKcal]), prot: num(r[iProt]), carb: num(r[iCarb]), fat: num(r[iFat]),
