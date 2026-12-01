@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Réglages
+   EVER : Réglages
    ============================================================ */
 (function (global) {
   'use strict';
@@ -33,7 +33,7 @@
                 '<span class="rt">' + (Store.get('avatar', null) || Store.get('avatarUrl', null) ? 'Changer' : 'Ajouter une photo') + Icon('next', 15) + '</span></button>' +
               '<button class="rowitem" data-act="pseudo">' + art3d('personne') +
                 '<span class="tx"><b>Pseudo</b></span>' +
-                '<span class="rt">' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || '—') + Icon('next', 15) + '</span></button>' +
+                '<span class="rt">' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || '–') + Icon('next', 15) + '</span></button>' +
               '<button class="rowitem" data-act="sync">' + art3d('sync') +
                 '<span class="tx"><b>Synchroniser maintenant</b><small>' + lastSync() + '</small></span>' +
                 '<span class="rt">' + Icon('next', 15) + '</span></button>' +
@@ -415,7 +415,7 @@
                 UI.esc(e.ev === 'echec' ? (e.model || '?') : e.ev) + '</b><small>' +
                 UI.esc([e.code, e.kind, e.text, e.rates,
                   (e.n != null ? e.n + ' modèles' : null),
-                  (e.ok === true ? 'tout répond' : null)].filter(Boolean).join(' · ') || '—') +
+                  (e.ok === true ? 'tout répond' : null)].filter(Boolean).join(' · ') || '–') +
               '</small></span><span class="rt" style="font-size:11px">' + quand(e.t) + '</span></div>').join('') +
             '</div>'
           : '') +
@@ -485,7 +485,13 @@
         r.onload = () => {
           try {
             const n = Food.Bridge.importCsv(String(r.result));
-            UI.toast(n + ' ligne' + (n > 1 ? 's importées' : ' importée'));
+            /* Les lignes déjà présentes (même jour, repas, aliment et
+               calories) ne sont pas recopiées : on le dit. */
+            const bilan = Food.Bridge.dernierImport || { ajoutes: n, doublons: 0 };
+            const a = bilan.ajoutes != null ? bilan.ajoutes : n;
+            const d = bilan.doublons || 0;
+            UI.toast(a + ' ligne' + (a > 1 ? 's importées' : ' importée') +
+              (d ? ', ' + d + ' déjà présente' + (d > 1 ? 's' : '') : ''));
           } catch (e) { UI.toast(e.message || 'Fichier illisible'); }
         };
         r.readAsText(f, 'utf-8');

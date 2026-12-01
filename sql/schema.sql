@@ -1,5 +1,5 @@
 -- ============================================================
--- EVER — Schéma Supabase
+-- EVER : Schéma Supabase
 --
 -- CE SCHÉMA EST DÉJÀ DÉPLOYÉ. Ce fichier documente ce qui tourne
 -- réellement, et sert à le rejouer ailleurs. Il est idempotent :
@@ -21,7 +21,7 @@
 -- Aucune table n'est partagée, aucun nom ne peut entrer en collision
 -- (WALLET a lui aussi des tables profiles et user_settings), les
 -- policies RLS sont indépendantes, et le client PostgREST est
--- configuré avec db: { schema: 'ever' } — il ne voit rien d'autre.
+-- configuré avec db: { schema: 'ever' } : il ne voit rien d'autre.
 -- Seul auth.users est commun, ce qui est plutôt confortable : un seul
 -- compte pour les deux applications.
 --
@@ -137,7 +137,8 @@ create table if not exists ever.external_integrations (
 -- ------------------------------------------------------------
 create or replace function ever.is_list_member(l uuid)
 returns boolean language sql stable security definer set search_path = ever, public as $$
-  select exists (select 1 from ever.list_members m where m.list_id = l and m.user_id = auth.uid());
+  select exists (select 1 from ever.list_members m where m.list_id = l and m.user_id = auth.uid())
+      or exists (select 1 from ever.shared_lists s where s.id = l and s.owner_id = auth.uid());
 $$;
 
 create or replace function ever.list_permission(l uuid)
@@ -230,6 +231,12 @@ create policy ever_members_read on ever.list_members
   for select using (user_id = auth.uid()
     or exists (select 1 from ever.shared_lists s where s.id = list_id and s.owner_id = auth.uid()));
 drop policy if exists ever_members_join on ever.list_members;
+-- Seule exception : le propriétaire s'inscrit lui-même sur SA liste
+-- (création d'une ligue). Personne d'autre ne peut s'ajouter ainsi.
+drop policy if exists ever_members_owner_join on ever.list_members;
+create policy ever_members_owner_join on ever.list_members
+  for insert with check (user_id = auth.uid()
+    and exists (select 1 from ever.shared_lists s where s.id = list_id and s.owner_id = auth.uid()));
 drop policy if exists ever_members_leave on ever.list_members;
 create policy ever_members_leave on ever.list_members
   for delete using (user_id = auth.uid()

@@ -6,7 +6,9 @@ Une seule application pour décider : quoi boire, quoi manger, quoi faire,
 quoi regarder, quoi offrir, quoi porter, et où en est ta forme.
 
 PWA installable sur l'écran d'accueil iPhone, sous le nom **EVER**.
-Base de données et comptes déjà branchés. L'IA se débloque avec une clé.
+Base de données, comptes et IA déjà branchés. L'IA passe par le serveur
+EVER (`ever-ai`) : aucune clé à coller. Une clé Gemini personnelle reste
+possible, en option.
 
 ---
 
@@ -15,22 +17,26 @@ Base de données et comptes déjà branchés. L'IA se débloque avec une clé.
 | # | Étape | Détail |
 |---|---|---|
 | 1 | **Ouvrir le site sur iPhone** | Safari → Partager → *Sur l'écran d'accueil* → **EVER** |
-| 2 | **Coller la clé Gemini** | Hub (bouton grille) → Réglages → *Clé Gemini*. À créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
+| 2 | **Clé Gemini (facultative)** | L'IA marche sans. Pour utiliser ton propre quota : Réglages → *Clé Gemini*, à créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
 | 3 | **Créer son compte** | Réglages → *Créer un compte*. Facultatif : tout marche sans, mais rien ne se synchronise ni ne se partage |
 
 C'est tout. Rien d'autre à configurer.
 
-**La clé Gemini n'est pas dans le dépôt, et c'est délibéré.** Une clé Google
+**Aucune clé Gemini n'est dans le dépôt, et c'est délibéré.** Une clé Google
 en clair dans un dépôt public est lisible par tout le monde et le quota se
-vide en quelques heures. Ici elle reste sur ton téléphone. Pour une vraie
-mise en production, déploie `sql/edge/gemini-proxy.ts` : la clé passe alors
-côté serveur et l'app n'appelle plus Google directement.
+vide en quelques heures. La clé du projet vit dans les secrets Supabase, et
+la fonction `sql/edge/ever-ai.ts` appelle Google à la place de l'app. Elle
+n'accepte que les modèles *flash* et ne bascule jamais d'elle-même sur un
+modèle *pro*. Une clé personnelle, si tu en mets une, reste sur ton
+téléphone : refusée par Google, elle est mise de côté dix minutes et l'app
+repasse par le serveur. Une nouvelle clé, ou Réglages → *Tester l'IA*,
+lève cette pause tout de suite.
 
 ---
 
 ## Ce qu'il y a dedans
 
-**Cinq onglets en bas** — ce qu'on ouvre tous les jours.
+**Cinq onglets en bas** : ce qu'on ouvre tous les jours.
 
 | Onglet | Contenu |
 |---|---|
@@ -38,9 +44,9 @@ côté serveur et l'app n'appelle plus Google directement.
 | **Bar** | 21 cocktails aux dosages IBA, bar à cocher, liste de courses automatique |
 | **Recettes** | 22 recettes de famille, photos et quantités d'origine |
 | **Alimentation** | Journal, macros, scan de repas par photo, analyse du jour, passerelle MyFitnessPal |
-| **Santé** | Import Apple Santé, tableau de bord, tendances, lecture de la forme |
+| **Santé** | Import Apple Santé, tableau de bord, tendances, lecture de la forme. Groupe *Cœur* : tension (haute et basse), respiration, VO2 max |
 
-**Huit modules dans le hub** — le bouton en grille, en haut à gauche.
+**Huit modules dans le hub** : le bouton en grille, en haut à gauche.
 
 | Module | Question |
 |---|---|
@@ -55,11 +61,11 @@ côté serveur et l'app n'appelle plus Google directement.
 
 **Trois façons de décider**, dans Activités comme dans Aliments :
 
-- **TOURNER** — le hasard pondéré par le contexte
-- **SURPRENDS-MOI** — l'app règle tout elle-même et lance
-- **3 IDÉES** — trois propositions, et la roue tranche si on hésite
+- **TOURNER** : le hasard pondéré par le contexte
+- **SURPRENDS-MOI** : l'app règle tout elle-même et lance
+- **3 IDÉES** : trois propositions, et la roue tranche si on hésite
 
-**Et une quatrième, par l'humeur** — six états en haut d'Activités.
+**Et une quatrième, par l'humeur** : six états en haut d'Activités.
 
 ---
 
@@ -86,7 +92,7 @@ opioïdes, ocytocine : aucune activité en solo ne les déclenche, quel que
 soit le niveau de confort.
 
 L'application applique cette règle sans exception. Choisis *Seul* ou *À vif*,
-et elle ne propose **que** des choses impliquant quelqu'un d'autre — vérifié
+et elle ne propose **que** des choses impliquant quelqu'un d'autre, vérifié
 par test : sur les 28 propositions de l'état *Seul*, zéro est solo. Puis elle
 demande **avec qui**, et pose le créneau dans un trou libre de la journée.
 
@@ -132,8 +138,8 @@ projets en pause sans te demander, EVER vit dans son propre **schéma
 Postgres** à l'intérieur du projet WALLET.
 
 Ce n'est pas un bricolage : un schéma est une frontière réelle. Aucune table
-partagée, aucune collision de noms possible — WALLET a lui aussi des tables
-`profiles` et `user_settings` —, des policies RLS indépendantes, et le client
+partagée, aucune collision de noms possible (WALLET a lui aussi des tables
+`profiles` et `user_settings`), des policies RLS indépendantes, et le client
 configuré avec `db: { schema: 'ever' }` ne voit rien d'autre. Seul
 `auth.users` est commun, ce qui est plutôt confortable : un seul compte pour
 les deux applications.
@@ -156,7 +162,7 @@ sans stocker ton mot de passe MyFitnessPal, ce qu'on ne fera pas.
 
 **À la place** : import du CSV exporté depuis MFP, export d'un CSV
 réimportable, et une couche `Food.Bridge` dont l'interface est déjà celle
-d'une vraie API — le jour où l'accès existe, on ajoute un adaptateur sans
+d'une vraie API : le jour où l'accès existe, on ajoute un adaptateur sans
 toucher au reste.
 
 ### Apple Santé
@@ -180,15 +186,27 @@ ouverture de Santé.
 
 **En complément** : un importeur complet de l'export Apple Santé
 (`export.zip` ou `export.xml`), lu **par tranches de 4 Mo dans le
-navigateur** — un export fait souvent 300 Mo. Il couvre 22 types HealthKit
+navigateur** : un export fait souvent 300 Mo. Il couvre 22 types HealthKit
 et les entraînements, déduplique les mesures iPhone/Watch, agrège par jour.
 Santé → photo de profil → *Exporter toutes les données*.
+
+**Le groupe Cœur** réunit la fréquence au repos, la tension (haute et
+basse), la respiration et la VO2 max. Le bilan lit la tension moyenne des
+14 derniers jours avec des repères grand public :
+
+| Tension moyenne | Ce que dit le bilan |
+|---|---|
+| Sous 130/85 | Dans les repères habituels |
+| À partir de 130/85 | À surveiller |
+| À partir de 140/90 | À montrer à un médecin |
+
+Jamais un diagnostic : pas un avis médical.
 
 ### Google Calendar
 
 Créer un identifiant OAuth Google demande de passer par la console Google
 Cloud : créer un projet, configurer l'écran de consentement, déclarer le
-domaine autorisé. **Il n'existe aucune API pour faire ça à ta place** — c'est
+domaine autorisé. **Il n'existe aucune API pour faire ça à ta place** : c'est
 précisément le but d'un écran de consentement.
 
 **À la place** : chaque événement génère un fichier `.ics`. Sur iPhone il
@@ -272,22 +290,22 @@ safe areas et Dynamic Island partout, contractions françaises correctes
 
 Le projet WALLET a servi de référence, comme demandé :
 
-- **Retour sonore et haptique** — même principe : les sons sont décodés une
+- **Retour sonore et haptique**, même principe : les sons sont décodés une
   fois puis rejoués via WebAudio, parce qu'un `<audio>` par clic sature et
   retarde sur iOS. Contexte créé au premier geste, comme l'exige Safari.
   Onze sons repris, convertis en MP3 (116 Ko au lieu de 644 Ko). Coupés par
   défaut, activables dans Réglages.
-- **La densité et le calme** — beaucoup d'air vertical, peu d'éléments par
+- **La densité et le calme** : beaucoup d'air vertical, peu d'éléments par
   écran, rayons généreux, boutons complètement arrondis, chiffres gros et
   serrés, libellés gris moyen.
 - **La séparation tokens / base / composants**, et le découpage
   `lib` + `components` + `engine` + `data`, qu'EVER suit à l'identique.
-- **« Je regarde → je comprends. Je clique → j'apprends. »** — c'est
+- **« Je regarde → je comprends. Je clique → j'apprends. »** C'est
   exactement ce que fait le bouton *Pourquoi ?* sur chaque résultat.
 
 Ce qui n'a **pas** été repris : le fond noir absolu et l'accent lime. EVER
-garde la direction artistique du Codex — vert pour le café, prune pour le
-bar, terre cuite pour les recettes — parce qu'elle est bonne et qu'elle
+garde la direction artistique du Codex (vert pour le café, prune pour le
+bar, terre cuite pour les recettes), parce qu'elle est bonne et qu'elle
 porte l'identité du projet.
 
 ---
@@ -330,7 +348,10 @@ js/
   modules/              un fichier par module
 sql/
   schema.sql            ce qui tourne réellement sur Supabase
-  edge/gemini-proxy.ts  fonction edge pour cacher la clé Gemini
+  edge/ever-ai.ts       fonction edge : l'IA, la clé Gemini reste au serveur
+  edge/ever-sante.ts    fonction edge : réception des chiffres Apple Santé
+tools/
+  verif-bar.js          contrôle de cohérence du Codex, avant chaque livraison
 ```
 
 ### Pourquoi le modèle Gemini n'est écrit nulle part
@@ -341,9 +362,9 @@ un « impossible de récupérer les suggestions ». Le nom d'un modèle est une
 donnée périssable : le figer dans du code, c'est programmer une panne.
 
 `js/core/ai.js` demande donc à Google la liste de ce qui existe, la classe
-selon des intentions plutôt que des numéros — le plus récent, rapide plutôt
+selon des intentions plutôt que des numéros (le plus récent, rapide plutôt
 que lourd, pas une variante expérimentale, ni un modèle d'embedding ou de
-transcription — et garde les cinq meilleurs en cache une semaine.
+transcription) et garde les cinq meilleurs en cache une semaine.
 
 Trois replis sont branchés dessus :
 
@@ -369,12 +390,74 @@ rien dire sur un téléphone.
 
 Chaque photo porte donc deux références : `photo` (local) et `photoUrl`
 (en ligne). L'affichage prend l'URL en secours quand le local est absent.
-La penderie dit franchement où elle en est — « 3 photos seulement sur cet
-appareil » — et propose de rattraper en un geste. À la connexion, ce qui
-manque en local est retéléchargé en tâche de fond.
+La penderie dit franchement où elle en est (« 3 photos seulement sur cet
+appareil ») et propose de rattraper en un geste. À la connexion, ce qui
+manque en local est retéléchargé en tâche de fond : les vêtements, et les
+photos « portée » des tenues, rangées dans le même compartiment.
 
 Sans cela, on ajoute ses vêtements sur l'ordinateur et on trouve des carrés
 vides sur le téléphone.
+
+### La synchronisation
+
+L'app écrit toujours en local d'abord ; Supabase suit en arrière-plan.
+Ce qui reste à envoyer survit à un rechargement (une modification faite
+hors ligne repart à la session suivante).
+
+Une synchro se fait dans cet ordre : les **réglages seuls** partent
+d'abord, pour ne pas être écrasés par ceux du serveur, puis on récupère
+le serveur et on fusionne objet par objet (la dernière écriture gagne),
+et seulement ensuite les collections repartent, fusionnées. Envoyer une
+collection avant la fusion effacerait ce qu'un autre appareil vient d'y
+ajouter. Après la synchro, la page ne se redessine que si quelque chose a
+changé, jamais pendant qu'une pop-up est ouverte ou qu'un champ est en
+cours de saisie, et sans remonter en haut de la page.
+
+**Ce qui ne quitte jamais l'appareil** (`LOCAL_ONLY` dans `store.js`) :
+
+| Clés | Pourquoi |
+|---|---|
+| `geminiKey`, `geminiProxyUrl`, `tmdbKey`, `googleClientId` | Les clés et adresses personnelles restent sur le téléphone |
+| `aiCache`, `aiJournal`, `aiModels`, `imgQuota`, `googleDayCache` | Caches et journal propres à l'appareil |
+| `lastTab`, `portraitPhoto` | Souvenirs d'interface |
+| Préfixes `bq.`, `img.`, `dernier.` | Caches et brouillons |
+| Toute clé qui commence par `_` (`_lastSync`, `_dirty`) | État interne de la synchro |
+
+Si le serveur garde encore une de ces clés d'une version précédente, elle
+est ignorée au retour et disparaît au prochain envoi. *Tout exporter*
+reste complet, clés comprises.
+
+### Les données de départ
+
+Les activités et les aliments fournis avec l'app portent un identifiant
+stable : `seed:<ville>:<slug>` pour les activités, `seed:food:<slug>` pour
+les aliments. Deux appareils créent donc les mêmes objets au lieu de
+doublons. Les anciennes copies, nées avec des identifiants aléatoires,
+sont dédoublonnées une fois (réglage `seedSchema` passé à 2), puis après
+chaque synchro descendante : on garde la copie modifiée, sinon la plus
+ancienne, et un favori posé sur une copie supprimée passe sur celle
+gardée.
+
+### Les pop-up et le bouton retour
+
+Toutes les pop-up passent par `UI.openSheet`. Ouvrir une pop-up depuis une
+autre empile l'écran précédent : une flèche en haut à gauche y ramène, de
+même que le bouton retour du téléphone et la touche Échap. Une attente
+(le sablier de l'IA) s'ouvre avec `{ remplacer: true }` : le résultat
+prend sa place, et le retour ne retombe pas sur le sablier. Pour quitter
+une pop-up vers une autre page, on passe par `App.go(hash)`, qui remplace
+l'entrée d'historique de la pop-up.
+
+Un module peut déclarer `unmount()` à côté de `mount()` : le routeur
+l'appelle en quittant la page, pour détacher ce qui vit hors de sa vue
+(gestes, flèches du clavier, minuteries).
+
+### Le cache hors ligne
+
+Le service worker garde deux caches. La coque (HTML, CSS, JS) suit
+`VERSION` dans `sw.js` et se renouvelle à chaque livraison. Les images
+vivent dans `ever-media-v1`, un nom fixe : elles ne changent pas d'une
+version à l'autre, inutile de retélécharger 24 Mo.
 
 ### Les moteurs
 
@@ -394,6 +477,29 @@ restant, et filtrage des propositions qui ne rentrent pas dans la journée.
 **AI.** Trois entrées : `ask` pour du texte, `json` pour une réponse
 structurée garantie par schéma, `vision` pour les images. Cache par empreinte
 du prompt, messages d'erreur humains, aucune erreur technique à l'écran.
+
+---
+
+## Livrer une version
+
+| # | Étape | Détail |
+|---|---|---|
+| 1 | **Vérifier le Codex** | `node tools/verif-bar.js` : bar, placard du Café (`sk` contre les ingrédients, règles `SKREGLES`) et garde-manger des Recettes. Zéro erreur avant de livrer |
+| 2 | **Monter `VERSION`** | Dans `sw.js`, et ajouter tout nouveau JS à `CORE` et à `index.html` |
+| 3 | **Tester** | `python3 -m http.server`, puis Playwright en 390x844 avec `AI` et `Cloud` simulés |
+| 4 | **Mettre ce fichier à jour** | Ce README décrit ce qui tourne vraiment |
+
+### À faire côté Supabase (propriétaire)
+
+| # | Étape | Détail |
+|---|---|---|
+| 1 | **Rejouer `sql/schema.sql`** | Il est rejouable sans risque. Il apporte `ever.join_list(code)` (on rejoint une liste ou une ligue par son code, avec la permission choisie par son propriétaire) et l'inscription du propriétaire sur sa propre ligue |
+| 2 | **Redéployer `ever-ai`** | `supabase functions deploy ever-ai --no-verify-jwt`. Une requête sans en-tête Origin est refusée, sauf avec un jeton utilisateur |
+| 3 | **Exiger le jeton, plus tard** | Quand tous les appareils ont la nouvelle version : secret `EVER_AI_REQUIRE_JWT=1` |
+| 4 | **Supprimer `gemini-proxy`** | L'ancienne fonction n'existe plus dans le dépôt ; si elle tourne encore sur Supabase, la supprimer |
+
+Les sons sont coupés par défaut, sur un appareil neuf comme après un
+effacement ; ils s'activent dans Réglages.
 
 ---
 

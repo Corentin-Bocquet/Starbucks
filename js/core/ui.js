@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Boite a outils d'interface
+   EVER : Boite a outils d'interface
    Selecteurs, echappement, feuilles modales, toasts, haptique,
    formatage. Aucune dependance.
    ============================================================ */
@@ -206,6 +206,7 @@
     fermeture = null;
     historique.length = 0;
     cbs.forEach(rappeler);
+    if (global.Store) { try { Store.emit('sheet:fermee', true); } catch (e) {} }
     if (focusAvant && focusAvant.isConnected && !ov.classList.contains('on')) {
       try { focusAvant.focus({ preventScroll: true }); } catch (e) {}
     }
@@ -447,13 +448,13 @@
   /* --- Formatage --- */
   const nf = new Intl.NumberFormat('fr-FR');
   const fmt = {
-    n: (v, d) => (v == null || isNaN(v)) ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d == null ? 0 : d }).format(v),
-    g: (v) => (v == null || isNaN(v)) ? '—' : Math.round(v) + ' g',
-    kcal: (v) => (v == null || isNaN(v)) ? '—' : nf.format(Math.round(v)) + ' kcal',
-    pct: (v) => (v == null || isNaN(v)) ? '—' : Math.round(v) + ' %',
-    km: (v) => v == null ? '—' : (v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(1).replace('.', ',') + ' km'),
+    n: (v, d) => (v == null || isNaN(v)) ? '–' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d == null ? 0 : d }).format(v),
+    g: (v) => (v == null || isNaN(v)) ? '–' : Math.round(v) + ' g',
+    kcal: (v) => (v == null || isNaN(v)) ? '–' : nf.format(Math.round(v)) + ' kcal',
+    pct: (v) => (v == null || isNaN(v)) ? '–' : Math.round(v) + ' %',
+    km: (v) => v == null ? '–' : (v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(1).replace('.', ',') + ' km'),
     dur: (min) => {
-      if (min == null || isNaN(min)) return '—';
+      if (min == null || isNaN(min)) return '–';
       const h = Math.floor(min / 60), m = Math.round(min % 60);
       return h ? h + ' h ' + (m ? String(m).padStart(2, '0') : '') : m + ' min';
     },

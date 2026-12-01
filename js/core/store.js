@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Stockage local d'abord, synchronise ensuite
+   EVER : Stockage local d'abord, synchronise ensuite
 
    Principe : l'application ecrit toujours en local et répond
    immediatement. La synchronisation Supabase se fait en arrière
@@ -172,23 +172,38 @@
     if (!global.Cloud || !Cloud.ready()) return false;
     try {
       /* Des réglages modifiés ici et pas encore partis seraient
-         écrasés par la version du serveur : on les pousse d'abord. */
-      if (dirty.has('settings')) await push();
-      if (dirty.has('settings')) return false;
+         écrasés par la version du serveur : on pousse d'abord les
+         réglages, et seulement eux. Une collection envoyée avant la
+         fusion remplacerait la version du serveur et ferait perdre
+         ce qu'un autre appareil y a ajouté : elles partent après. */
+      if (dirty.has('settings')) {
+        try { await Cloud.putSettings(exportSettings(true)); }
+        catch (e) { return false; }
+        dirty.delete('settings');
+        saveDirty();
+      }
       const remote = await Cloud.getAll();
       if (!remote) return false;
+      /* Ce qui a vraiment changé ici : l'interface ne se redessine
+         que si la synchro a apporté du nouveau. */
+      const changes = { settings: [], collections: [] };
+      const remplacer = (cle, valeur) => {
+        if (stable(raw(cle, null)) === stable(valeur)) return false;
+        write(cle, valeur);
+        return true;
+      };
       if (remote.settings) {
         let ancien = false;
         Object.keys(remote.settings).forEach((k) => {
           if (localOnly(k)) { ancien = true; return; }
-          write('s.' + k, remote.settings[k]);
+          if (remplacer('s.' + k, remote.settings[k])) changes.settings.push(k);
         });
         /* Le serveur garde encore des clés d'une version précédente :
            le prochain envoi, filtré, les fera disparaître. */
         if (ancien) dirty.add('settings');
       }
       Object.keys(remote.collections || {}).forEach((name) => {
-        write('c.' + name, mergeCollections(raw('c.' + name, []), remote.collections[name] || []));
+        if (remplacer('c.' + name, mergeCollections(raw('c.' + name, []), remote.collections[name] || []))) changes.collections.push(name);
       });
       /* Ce qui a été modifié depuis la dernière synchro (hors ligne,
          avant la connexion) repart, fusionné avec le serveur. */
@@ -197,12 +212,21 @@
         if (raw('c.' + name, []).some((x) => (x._up || 0) > depuis)) dirty.add(name);
       });
       saveDirty();
-      emit('pulled', true);
+      changes.changed = changes.settings.length > 0 || changes.collections.length > 0;
+      emit('pulled', changes);
       return true;
     } catch (e) {
       console.warn('[EVER] synchronisation descendante impossible', e);
       return false;
     }
+  }
+
+  /* JSON à clés triées : le serveur (jsonb) ne rend pas les clés
+     dans l'ordre où on les a écrites, ce n'est pas un changement. */
+  function stable(v) {
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
   }
 
   /* La dernière écriture gagne, par objet. Les suppressions logiques

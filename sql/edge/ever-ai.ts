@@ -101,7 +101,7 @@ function limited(id: string, max: number, windowMs: number) {
 /* ---------- Choix du modèle ---------- */
 const EXCLUDE = /embedding|embed|aqa|imagen|veo|tts|audio|native-audio|live|learnlm|thinking-exp|gemma|transcribe|guard|safety|robotics|computer-use/i;
 const REPLI = {
-  text: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro'],
+  text: ['gemini-2.5-flash', 'gemini-2.5-flash-lite'],
   image: ['gemini-2.5-flash-image']
 };
 

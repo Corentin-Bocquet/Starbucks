@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Supabase : comptes et synchronisation
+   EVER : Supabase : comptes et synchronisation
 
    La bibliotheque supabase-js n'est chargee que si un projet est
    configuré. Sans configuration, l'application reste 100 % locale
@@ -209,12 +209,13 @@
   }
   async function joinSharedList(shareCode) {
     if (!ready()) throw new Error('Connecté-toi pour rejoindre une liste');
-    const { data: list, error } = await client.from('shared_lists').select('*').eq('share_code', shareCode.toUpperCase()).maybeSingle();
+    /* Avant d'être membre, la liste est invisible : la fonction
+       ever.join_list la cherche par code et nous inscrit avec la
+       permission choisie par son propriétaire. */
+    const { data, error } = await client.rpc('join_list', { code: String(shareCode || '').trim().toUpperCase() });
     if (error) throw error;
+    const list = Array.isArray(data) ? data[0] : data;
     if (!list) throw new Error('Aucune liste avec ce code');
-    const { error: e2 } = await client.from('list_members')
-      .upsert({ list_id: list.id, user_id: user().id, permission: list.default_permission }, { onConflict: 'list_id,user_id' });
-    if (e2) throw e2;
     return list;
   }
   async function myLists() {
@@ -263,8 +264,12 @@
     const row = { owner_id: user().id, name: nom || 'Ma ligue', kind: 'ligue', share_code: code(), default_permission: 'edit' };
     const { data, error } = await client.from('shared_lists').insert(row).select().single();
     if (error) throw error;
-    await client.from('list_members').upsert(
-      { list_id: data.id, user_id: user().id, permission: 'edit' }, { onConflict: 'list_id,user_id' });
+    /* Le propriétaire s'inscrit sur sa propre ligue (policy
+       ever_members_owner_join). Même si ça échoue, la base le
+       compte comme membre : la ligue reste utilisable. */
+    const { error: e2 } = await client.from('list_members').upsert(
+      { list_id: data.id, user_id: user().id, permission: 'edit' }, { onConflict: 'list_id,user_id', ignoreDuplicates: true });
+    if (e2) console.warn('[EVER] inscription à sa ligue', e2);
     return data;
   }
 

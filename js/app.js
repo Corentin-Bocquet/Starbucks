@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Coque applicative
+   EVER : Coque applicative
    Barre superieure, cinq onglets, hub de modules secondaires,
    routage par ancre, theme, amorcage des données.
    ============================================================ */
@@ -297,6 +297,29 @@
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
+  /* ---------- Redessin après une synchro ----------
+     La page courante se redessine avec les données arrivées du
+     serveur, sans jamais couper l'utilisateur : pas pendant qu'une
+     pop-up est ouverte ou qu'un champ a le focus (on attend), et
+     la position de lecture est gardée. */
+  let rafraichirEnAttente = false;
+  function occupe() {
+    if (document.querySelector('#ov.on')) return true;
+    const a = document.activeElement;
+    return !!(a && a !== document.body &&
+      (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
+  }
+  function rafraichirApresSynchro() {
+    if (occupe()) { rafraichirEnAttente = true; return; }
+    rafraichirEnAttente = false;
+    const y = window.scrollY;
+    route();
+    window.scrollTo({ top: y, behavior: 'instant' });
+    /* Un module qui dessine au tour suivant allonge la page après
+       coup : on repose la position une fois le rendu posé. */
+    requestAnimationFrame(() => { if (Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: 'instant' }); });
+  }
+
   /* ---------- Defilement : ombre de la barre superieure ---------- */
   function watchScroll() {
     const bar = UI.$('#topbar');
@@ -340,16 +363,26 @@
           renderTopbar();
         }
       } catch (e) {}
-      if (global.Photos) Photos.sync('garments', 'photo', 'garments').catch(() => {});
+      if (global.Photos) {
+        Photos.sync('garments', 'photo', 'garments').catch(() => {});
+        /* Les photos « portée » des tenues vont dans le même seau. */
+        Photos.sync('outfits', 'photo', 'garments').catch(() => {});
+      }
     });
     /* Après une synchro descendante : thème et page courante à jour,
        et nettoyage des doublons que le serveur aurait ramenés. */
-    Store.on('pulled', () => {
+    Store.on('pulled', (ch) => {
+      /* Rien de neuf : on ne touche à rien. */
+      if (ch && ch.changed === false) return;
       dedoublonnerDepart(true);
       applyTheme();
       renderTopbar();
-      if (!document.querySelector('#ov.on')) route();
+      rafraichirApresSynchro();
     });
+    /* Ce qui attendait qu'une pop-up se ferme ou qu'un champ soit
+       quitté se redessine à ce moment-là. */
+    Store.on('sheet:fermee', () => { if (rafraichirEnAttente) setTimeout(rafraichirApresSynchro, 0); });
+    addEventListener('focusout', () => { if (rafraichirEnAttente) setTimeout(rafraichirApresSynchro, 0); });
     Store.on('sync', (s) => { if (!s.ok) console.warn('[EVER] synchronisation differee'); });
 
     /* Supabase en arrière-plan : on n'attend jamais dessus. */

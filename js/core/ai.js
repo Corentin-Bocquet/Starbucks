@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Couche intelligence (Gemini)
+   EVER : Couche intelligence (Gemini)
 
    Trois entrées seulement :
      AI.ask(prompt, opts)            texte libre
@@ -88,6 +88,10 @@
   const PAUSE_CLE = 10 * 60e3;
   let cleRefuseeA = 0;
   function cleEnPause() { return !!key() && !!proxy() && Date.now() - cleRefuseeA < PAUSE_CLE; }
+  /* Une nouvelle clé (ou un « tout oublier ») a droit à sa chance
+     tout de suite : la pause ne valait que pour l'ancienne. */
+  function leverPause() { cleRefuseeA = 0; }
+  if (global.Store && Store.on) Store.on('setting:geminiKey', leverPause);
 
   /* Sans clé personnelle (ou clé refusée), tout passe par le serveur
      EVER, qui garde la clé et choisit lui-même le modèle. */
@@ -281,7 +285,7 @@
 
   /* Le modèle a disparu côté Google : on oublie le cache et on
      redécouvre une fois, sans que l'utilisateur voie quoi que ce soit. */
-  function forget() { Store.set(MODELS_KEY, null); }
+  function forget() { leverPause(); Store.set(MODELS_KEY, null); }
 
   /* ---------- Cache des réponses ---------- */
   function hash(s) {
