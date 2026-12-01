@@ -25,13 +25,28 @@
 
   /* --- Toast --- */
   let toastTimer = null;
-  function toast(msg, ms) {
+  /* Un troisième argument facultatif ajoute une action au toast,
+     { label: 'Annuler', fn }, et le laisse 5 s à l'écran. */
+  function toast(msg, ms, action) {
     const el = $('#toast');
     if (!el) return;
     el.textContent = msg;
+    el.classList.toggle('avec-action', !!action);
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-act';
+      b.type = 'button';
+      b.textContent = action.label || 'Annuler';
+      b.onclick = () => {
+        el.classList.remove('on');
+        clearTimeout(toastTimer);
+        try { action.fn(); } catch (e) { console.error(e); }
+      };
+      el.appendChild(b);
+    }
     el.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('on'), ms || 1900);
+    toastTimer = setTimeout(() => el.classList.remove('on'), ms || (action ? 5000 : 1900));
   }
 
   /* ============================================================

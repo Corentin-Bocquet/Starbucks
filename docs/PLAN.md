@@ -199,7 +199,17 @@ Chaque phase peut être livrée seule. Dans chaque phase, les éléments sont cl
 
 Dépend de la phase 1B (sticky, retour, `unmount`).
 
-**Fichiers touchés :**
+> **La phase 2 suit désormais `docs/DESIGN.md` (§0 à §3), qui remplace le détail ci-dessous partout où ils diffèrent.** Livrée en v12.0.0 avec les choix par défaut de `CLAUDE.md` :
+> - barre du bas en 5 icônes sans texte : Aujourd'hui, Manger, Sortir, Style, Forme ; l'actif est une lentille de verre plus dense, sans couleur ;
+> - sous-navigation segmentée en verre (Manger : Recettes · Café · Bar · Délices ; Sortir : Idées · Ville · Films · Cadeaux ; Style : Tenues · Penderie ; Forme : Alimentation · Santé), avec mémoire du dernier segment par univers ;
+> - barre du haut : loupe (recherche plein écran) ou flèche retour, nom de l'univers, bulle avatar avec point de synchro ; hub et bouton grille supprimés ;
+> - espace Moi (`#/moi`) : compte, Progression (ex-Paliers), Partage et listes (ex-Profils), Réglages, Aide ;
+> - Aujourd'hui (`js/modules/today.js`) : lieu et météo, 4 gestes, aperçu de la tenue, bilan, brief « bientôt » (le brief lui-même est la phase 3) ;
+> - routes symétriques `#/<univers>/<segment>[/<détail>]`, toutes les anciennes routes gardées en alias.
+>
+> Reste à faire, hors périmètre de cette livraison : la recherche dans le contenu (boissons, cocktails, films...), « Mes goûts » dans Moi, les gestes personnalisables et « Accueil et gestes » dans Moi, Je la porte / Une autre sur l'aperçu de tenue, la pastille Lieu partagée en en-tête de Sortir.
+
+**Fichiers touchés (plan d'origine) :**
 - `js/app.js` (DEST, GROUPES, renderTabbar, route, parse) ;
 - `index.html` (`#sousnav` sous `#topbar`, retrait de `#btnHub`) ;
 - `css/base.css:136` (libellés visibles) ;

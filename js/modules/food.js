@@ -88,10 +88,10 @@
     actif = true;
     render();
     /* Raccourci de l'écran d'accueil « Scanner un repas » (#/food/scan) :
-       on lance le scan photo, puis on remet l'adresse sur #/food pour
+       on lance le scan photo, puis on remet l'adresse sur Alimentation pour
        qu'un redessin ou un retour ne le relance pas. */
     if (rest && rest[0] === 'scan') {
-      try { history.replaceState(null, '', location.pathname + location.search + '#/food'); } catch (e) { /* sans effet */ }
+      try { history.replaceState(null, '', location.pathname + location.search + '#/forme/alimentation'); } catch (e) { /* sans effet */ }
       setTimeout(scanRaccourci, 60);
     }
   }
@@ -1446,6 +1446,21 @@
     return out;
   }
 
-  global.Food = { mount, quickAdd, totals, entries, goals, summary, Bridge, SLOTS, addEntry, analyse };
+  /* Pour l'accueil Aujourd'hui : les façons d'ajouter un repas
+     (photo, code-barres, recherche, à la main, mes recettes), et
+     l'eau du jour. Toujours sur la journée d'aujourd'hui. */
+  function ajouter(kind) {
+    viewDay = UI.day.today();
+    if (actions[kind]) actions[kind]();
+  }
+  function eau(delta) {
+    const d = UI.day.today(), avant = water(d);
+    setWater(avant + delta, d);
+    render();
+    return avant;
+  }
+
+  global.Food = { mount, quickAdd, totals, entries, goals, summary, Bridge, SLOTS, addEntry, analyse,
+    ajouter, eau, water: (d) => water(d || UI.day.today()), setWater: (v, d) => { setWater(v, d || UI.day.today()); render(); } };
   App.register('food', { mount: mount, unmount: unmount });
 })(window);

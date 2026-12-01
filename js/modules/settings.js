@@ -163,7 +163,7 @@
       '</div>' +
 
       /* ---- À propos ---- */
-      '<div class="section">' +
+      '<div class="section" data-sec="apropos">' +
         '<div class="panel" style="text-align:center">' +
           '<img src="icons/icon-96.png" alt="" style="width:52px;height:52px;border-radius:15px;margin:0 auto 10px">' +
           '<b style="display:block;font-size:16px">EVER</b>' +

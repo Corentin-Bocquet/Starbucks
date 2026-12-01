@@ -54,6 +54,9 @@
 
 <header class="topbar" id="topbar"></header>
 
+<!-- Sous-navigation des univers (Manger, Sortir, Style, Forme) -->
+<nav class="sousnav" id="sousnav" aria-label="Sections" hidden></nav>
+
 <!-- ===== Codex : Cafe, Bar, Recettes ===== -->
 <section class="view" id="viewCodex">
   <div class="hero" id="codexHero"></div>
@@ -89,7 +92,7 @@
 <!-- ===== Sante ===== -->
 <section class="view" id="viewHealth"></section>
 
-<!-- ===== Modules du hub ===== -->
+<!-- ===== Vue générique (Aujourd'hui, Moi et les autres modules) ===== -->
 <section class="view" id="viewModule"></section>
 
 <!-- ===== Chrome ===== -->
@@ -163,6 +166,8 @@
 <script src="js/modules/profiles.js"></script>
 <script src="js/modules/stats.js"></script>
 <script src="js/modules/settings.js"></script>
+<script src="js/modules/today.js"></script>
+<script src="js/modules/moi.js"></script>
 
 <script>
   App.boot();

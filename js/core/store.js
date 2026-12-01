@@ -144,6 +144,8 @@
     if (!name || String(name).charAt(0) === '_') return;
     dirty.add(name);
     saveDirty();
+    /* Le point de synchro de la barre du haut passe en « creux ». */
+    emit('dirty', name);
     if (!global.Cloud || !Cloud.ready()) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => { push(); }, 1500);
@@ -285,6 +287,7 @@
     log, history,
     on, emit,
     push, pull, markDirty, localOnly,
+    pending: () => dirty.size,
     exportAll, importAll, wipe, usage,
     NS: NS
   };

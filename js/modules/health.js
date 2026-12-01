@@ -330,6 +330,9 @@
   let jour = UI.day.today();
 
   function render() {
+    /* Une saisie lancée depuis Aujourd'hui, avant toute visite de
+       Santé : rien à redessiner. */
+    if (!root) return;
     const days = lastDays(range);
     const today = dayOf(jour) || { day: jour };
     const has = daily().length > 0;
@@ -1554,6 +1557,10 @@
     return n;
   }
 
-  global.Health = { mount, today, lastDays, goals, streakActive, TYPES };
+  /* Pour l'accueil : la saisie de la journée (moral, sommeil...)
+     et les constats chiffrés du bilan. */
+  function saisir() { jour = UI.day.today(); return manualDay(); }
+
+  global.Health = { mount, today, lastDays, goals, streakActive, TYPES, saisir, bilan: bilanChiffre };
   App.register('health', { mount: mount });
 })(window);

@@ -21,7 +21,9 @@
 
   function mount(el, rest) {
     root = el;
-    personId = (rest && rest[0]) || Store.get('lastPerson', null);
+    /* La fiche d'une personne est une page de niveau 2,
+       #/sortir/cadeaux/<id> : c'est la route qui la désigne. */
+    personId = (rest && rest[0]) || null;
     if (personId && !Store.find('people', personId)) personId = null;
     render();
   }
@@ -34,9 +36,8 @@
 
     root.innerHTML = '<div class="wrap">' +
       '<div class="section" style="padding:16px 0 0"><div class="row-between">' +
-        '<button class="row" style="gap:10px" data-back>' + Icon('back', 18) +
         '<span><b style="font-size:19px;letter-spacing:-.02em">' + UI.esc(p.nom) + '</b>' +
-        '<small class="muted" style="display:block">' + list.length + ' idée' + (list.length > 1 ? 's' : '') + ' · ' + hints(personId).length + ' indice' + (hints(personId).length > 1 ? 's' : '') + '</small></span></button>' +
+        '<small class="muted" style="display:block">' + list.length + ' idée' + (list.length > 1 ? 's' : '') + ' · ' + hints(personId).length + ' indice' + (hints(personId).length > 1 ? 's' : '') + '</small></span>' +
         '<button class="tbtn" data-act="editPerson" aria-label="Modifier la fiche">' + Icon('edit', 17) + '</button>' +
       '</div></div>' +
       '<div id="giftRoul" style="margin-top:12px"></div>' +
@@ -320,9 +321,7 @@
      Interactions
      ============================================================ */
   function bind() {
-    root.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => { personId = b.dataset.p; render(); });
-    const bk = root.querySelector('[data-back]');
-    if (bk) bk.onclick = () => { personId = null; Store.set('lastPerson', null); render(); };
+    root.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => App.go('#/sortir/cadeaux/' + b.dataset.p));
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => acts[b.dataset.act] && acts[b.dataset.act]());
     root.querySelectorAll('[data-rmgift]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); Store.del('gifts', b.dataset.rmgift); render(); });
     root.querySelectorAll('[data-rmhint]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); Store.del('giftHints', b.dataset.rmhint); render(); });
@@ -397,7 +396,7 @@
       ], { submit: 'Ajouter', photo: 'cadeau', teinte: ['#9C3D54', '#D0667E'] });
       if (!r || !r.nom) return;
       const p = Store.add('people', { nom: r.nom, relation: r.relation, date: r.date });
-      personId = p.id; render();
+      App.go('#/sortir/cadeaux/' + p.id);
       /* On propose la photo dans la foulee : demandee plus tard,
          elle n'est jamais ajoutee, et la carte reste anonyme. */
       proposerPhoto(p.id, p.nom);
@@ -443,7 +442,7 @@
       Store.set('lastPerson', null);
       UI.haptic('warning');
       UI.toast(p.nom + ' supprimé de tes proches');
-      render();
+      App.go('#/sortir/cadeaux');
     },
     photoPerson: () => {
       const p = Store.find('people', personId);

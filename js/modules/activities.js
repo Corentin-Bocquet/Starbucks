@@ -1317,7 +1317,11 @@
 
   const etoile = (on) => '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 17) + '</span>';
 
-  function placePicker() {
+  /* `apres` remplace le redessin d'Activités quand la feuille est
+     ouverte depuis une autre page (la pastille Lieu d'Aujourd'hui) :
+     Activités n'y est pas montée et ne doit pas se dessiner. */
+  function placePicker(apres) {
+    const fini = typeof apres === 'function' ? apres : refreshCtx;
     const toutes = cities();
     const favs = villesFav();
     const recentes = villesRecentes();
@@ -1386,7 +1390,7 @@
               setPrefs({ category: 'all' });
               noterVisite(id, nom, connue);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             });
           };
           brancher(out);
@@ -1427,7 +1431,7 @@
               setPrefs({ category: 'all' });
               noterVisite(citySlug(c.name), c.name, c);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             });
           }, 400);
 
@@ -1438,7 +1442,7 @@
             Ctx.setPlace(choisi);
             setPrefs({ category: 'all' });
             noterVisite(citySlug(choisi.name), choisi.name, choisi);
-            await refreshCtx();
+            await fini();
           };
           sh.querySelector('[data-locate]').onclick = async () => {
             try {
@@ -1446,7 +1450,7 @@
               setPrefs({ category: 'all' });
               noterVisite(citySlug(p.name), p.name, p);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             } catch (e) { UI.toast(e.message); }
           };
         } }
@@ -1739,5 +1743,5 @@
   App.register('activities', { mount: mount });
   /* Des le chargement : le guide et les bons plans lisent aussi le lieu. */
   try { migrerVilleAncienne(); } catch (e) { /* rien a migrer */ }
-  global.Activities = { mount, surprise, threeIdeas, citySlug };
+  global.Activities = { mount, surprise, threeIdeas, citySlug, lieu: placePicker };
 })(window);

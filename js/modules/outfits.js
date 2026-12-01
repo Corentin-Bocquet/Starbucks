@@ -21,8 +21,11 @@
   const outfits  = () => Store.all('outfits');
   const bySlot   = (slot) => garments().filter((g) => g.slot === slot);
 
-  function mount(el) {
+  /* Deux segments dans Style : Tenues (la tenue du jour, puis Mes
+     tenues) et Penderie. Le segment vient de la route. */
+  function mount(el, rest) {
     root = el;
+    view = rest && rest[0] === 'penderie' ? 'penderie' : 'jour';
     ctx = {
       place: Ctx.place(), weather: null, season: UI.day.season(),
       slot: UI.day.slot(), hour: new Date().getHours(),
@@ -96,16 +99,19 @@
     return ciel === cielTenue(wx) && Math.abs(wx.temp - temp) < 3;
   }
 
+  /* La sous-navigation de Style remplace l'ancien sélecteur à trois
+     cases : « Aujourd'hui » et « Mes tenues » vivent ensemble dans
+     le segment Tenues, la penderie a le sien. */
   function render() {
+    if (!root) return;
+    const penderie = view === 'penderie';
     root.innerHTML = '<div class="wrap">' +
-      '<div class="seg full" style="margin-top:16px">' +
-        [['jour', 'Aujourd\'hui'], ['penderie', 'Penderie'], ['tenues', 'Mes tenues']].map((v) =>
-          '<button data-view="' + v[0] + '" class="' + (view === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') +
-      '</div>' +
-      (view === 'jour' ? dayView() : view === 'penderie' ? wardrobeView() : outfitsView()) +
+      (penderie ? wardrobeView()
+        : dayView() + outfitsView()) +
       '</div>';
     bind();
     Photos.hydrate(root);
+    if (global.App && App.syncSegment) App.syncSegment('style', penderie ? 'penderie' : 'tenues');
   }
 
   /* ============================================================
@@ -1760,6 +1766,19 @@
     portrait: definirPortrait
   };
 
+  /* L'aperçu de l'accueil lit les tenues déjà composées pour
+     aujourd'hui, sans rien recalculer : l'écran propriétaire reste
+     Style > Tenues. */
+  function duJour() {
+    const j = Store.get('tenuesJour', null);
+    if (!j || j.day !== UI.day.today() || !Array.isArray(j.tenues) || !j.tenues.length) return null;
+    return j.tenues.map((t) => Object.assign({}, t, {
+      pieces: (t.pieces && t.pieces.length ? t.pieces : (t.items || []).map((id) => garments().find((g) => g.id === id)))
+        .filter(Boolean)
+    }));
+  }
+
   App.register('outfits', { mount: mount });
-  global.Outfits = { mount, definirPortrait, portraitSource };
+  global.Outfits = { mount, definirPortrait, portraitSource, duJour, visuel: (t) => visuelTenue(t),
+    nbPieces: () => garments().length };
 })(window);

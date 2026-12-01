@@ -17,8 +17,8 @@ possible, en option.
 | # | Étape | Détail |
 |---|---|---|
 | 1 | **Ouvrir le site sur iPhone** | Safari → Partager → *Sur l'écran d'accueil* → **EVER** |
-| 2 | **Clé Gemini (facultative)** | L'IA marche sans. Pour utiliser ton propre quota : Réglages → *Clé Gemini*, à créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
-| 3 | **Créer son compte** | Réglages → *Créer un compte*. Facultatif : tout marche sans, mais rien ne se synchronise ni ne se partage |
+| 2 | **Clé Gemini (facultative)** | L'IA marche sans. Pour utiliser ton propre quota : Moi (la bulle avatar) → *Intelligence artificielle* → *Clé Gemini*, à créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
+| 3 | **Créer son compte** | Moi (la bulle avatar) → *Se connecter* ou *Créer un compte*. Facultatif : tout marche sans, mais rien ne se synchronise ni ne se partage |
 
 C'est tout. Rien d'autre à configurer.
 
@@ -29,43 +29,40 @@ la fonction `sql/edge/ever-ai.ts` appelle Google à la place de l'app. Elle
 n'accepte que les modèles *flash* et ne bascule jamais d'elle-même sur un
 modèle *pro*. Une clé personnelle, si tu en mets une, reste sur ton
 téléphone : refusée par Google, elle est mise de côté dix minutes et l'app
-repasse par le serveur. Une nouvelle clé, ou Réglages → *Tester l'IA*,
+repasse par le serveur. Une nouvelle clé, ou Moi → Réglages → *Tester l'IA*,
 lève cette pause tout de suite.
 
 ---
 
 ## Ce qu'il y a dedans
 
-**Cinq onglets en bas** : ce qu'on ouvre tous les jours.
+**Cinq univers en bas**, en icônes seules (le nom est dit au lecteur
+d'écran, et s'affiche en bulle à l'appui long). Chacun a sa
+sous-navigation en verre, collée sous la barre du haut.
 
-| Onglet | Contenu |
-|---|---|
-| **Café** | 103 boissons Starbucks décomposées en millilitres, ordre d'assemblage, réglages De'Longhi Eletta Explore |
-| **Bar** | 21 cocktails aux dosages IBA, bar à cocher, liste de courses automatique |
-| **Recettes** | 22 recettes de famille, photos et quantités d'origine |
-| **Alimentation** | Journal, macros, scan de repas par photo, analyse du jour, passerelle MyFitnessPal |
-| **Santé** | Import Apple Santé, tableau de bord, tendances, lecture de la forme. Groupe *Cœur* : tension (haute et basse), respiration, VO2 max |
+| Univers | Segments | Contenu |
+|---|---|---|
+| **Aujourd'hui** (soleil) | aucun | L'accueil : lieu et météo, quatre gestes (Repas, Eau +250 ml, Mon café, Humeur), aperçu de la tenue du jour, bilan du jour (pas un avis médical), brief du jour (bientôt). Il résume et renvoie vers l'écran propriétaire, sans rien dupliquer |
+| **Manger** (fourchette et couteau) | Recettes · Café · Bar · Délices | 22 recettes de famille ; 103 boissons Starbucks en millilitres et réglages De'Longhi ; 134 cocktails aux dosages IBA, bar à cocher, liste de courses ; la roue « Qu'est-ce qu'on mange ? » |
+| **Sortir** (boussole) | Idées · Ville · Films · Cadeaux | Activités et humeurs ; guide de ville et **bons plans de la semaine** en tête ; films et séries ; cadeaux, avec la grille « Pour qui ? » et une fiche par proche |
+| **Style** (t-shirt) | Tenues · Penderie | La tenue du jour selon la météo puis Mes tenues ; la penderie en photos |
+| **Forme** (cœur) | Alimentation · Santé | Journal, macros, scan de repas, eau ; Apple Santé, tendances, bilan. **Mon sport** est une page sous Santé |
 
-**Huit modules dans le hub** : le bouton en grille, en haut à gauche.
+**Moi**, la bulle avatar en haut à droite : le compte, **Progression**
+(ex-Paliers), **Partage et listes** (ex-Profils), toutes les sections des
+Réglages et l'aide, rangés comme les Réglages d'iOS.
 
-| Module | Question |
-|---|---|
-| Activités | Qu'est-ce qu'on fait ? |
-| Aliments | Qu'est-ce qu'on mange ? |
-| Cadeaux | Qu'est-ce que je lui offre ? |
-| Cinéma & séries | Qu'est-ce qu'on regarde ? |
-| Guide de ville | Que faut-il savoir et découvrir ici ? Et, en tête : **les bons plans et sorties de la semaine qui te concernent** (profil, recherche web, 👍/👎 mémorisés pour affiner les suivantes) |
-| Tenues | Comment je m'habille aujourd'hui ? |
-| Profils | Avec qui je partage quoi ? |
-| Progression | Où j'en suis ? |
+**La loupe**, en haut à gauche : une recherche plein écran sur les pages,
+les segments et les rubriques de Moi, avec les mots du quotidien (« muscu »,
+« séance », « bons plans », « proches », « objectifs »).
 
-**Trois façons de décider**, dans Activités comme dans Aliments :
+**Trois façons de décider**, dans Sortir > Idées comme dans Manger > Délices :
 
 - **TOURNER** : le hasard pondéré par le contexte
 - **SURPRENDS-MOI** : l'app règle tout elle-même et lance
 - **3 IDÉES** : trois propositions, et la roue tranche si on hésite
 
-**Et une quatrième, par l'humeur** : six états en haut d'Activités.
+**Et une quatrième, par l'humeur** : six états en haut de Sortir > Idées.
 
 ---
 
@@ -109,7 +106,7 @@ et la tasse que tu cherchais à remplir reste vide.
   sans contact humain sont traités comme un facteur de forme, au même titre
   qu'une mauvaise nuit.
 
-Aucun nouvel onglet : l'humeur vit dans Activités, et le reste s'y branche.
+Aucun nouvel onglet : l'humeur vit dans Sortir > Idées, et le reste s'y branche.
 
 Source : entretien du chercheur Axel Bouchon repris par Max Joseph.
 Vulgarisation, pas médecine.
@@ -231,7 +228,7 @@ roue ce qui n'y rentre pas.
 | Section | Points | État |
 |---|---|---|
 | 0 – 5 · Règles, inspection, DA, icônes, icône d'app | 1-5 | ✅ |
-| 6 · Hub des fonctionnalités | 6 | ✅ bouton grille en haut à gauche |
+| 6 · Hub des fonctionnalités | 6 | ✅ remplacé en v12 par la loupe (recherche) et les cinq univers |
 | 7 · Architecture par moteurs | 7 | ✅ Roulette, Reco, AI, Ctx, Lists, Cal, Nutrition, Events |
 | 8 – 15 · Activités, roulette, types, établissements, pondération, score, distance | 8-15 | ✅ |
 | 16 – 18 · Localisation, carte, Maps/Plans | 16-18 | ✅ carte Leaflet + OpenStreetMap intégrée |
@@ -316,7 +313,7 @@ Pas de build, pas de framework, pas de dépendance obligatoire. Du JavaScript
 qui tourne tel quel.
 
 ```
-index.html              coque : barre haute, cinq vues, barre d'onglets
+index.html              coque : barre haute, sous-navigation, vues, barre d'onglets
 manifest.webmanifest    PWA, nom EVER, icônes
 sw.js                   service worker (réseau d'abord, médias en cache)
 css/
@@ -377,7 +374,7 @@ Trois replis sont branchés dessus :
   n'est pas une panne, c'est un budget trop court : l'appel est rejoué avec
   trois fois plus de marge.
 
-Réglages → **Tester l'IA** affiche le modèle réellement utilisé, le modèle
+Moi → Réglages → **Tester l'IA** affiche le modèle réellement utilisé, le modèle
 d'images, et le nombre de modèles disponibles. En cas d'échec, il dit
 laquelle des cinq causes possibles s'applique, au lieu du message générique.
 
@@ -437,6 +434,39 @@ sont dédoublonnées une fois (réglage `seedSchema` passé à 2), puis après
 chaque synchro descendante : on garde la copie modifiée, sinon la plus
 ancienne, et un favori posé sur une copie supprimée passe sur celle
 gardée.
+
+### La navigation
+
+Tout part de `js/app.js` (docs/DESIGN.md, §1 à §3 : la spec de référence).
+
+- **Routes symétriques** : `#/<univers>/<segment>[/<détail>]`, par exemple
+  `#/manger/bar`, `#/sortir/ville/lille`, `#/sortir/cadeaux/<id>`,
+  `#/style/penderie`, `#/forme/sante/sport`, et l'espace Moi :
+  `#/moi`, `#/moi/paliers`, `#/moi/profils`, `#/moi/reglages[/<section>]`.
+- **Les anciennes routes restent des alias** et sont réécrites dans la
+  barre d'adresse : `#/activities`, `#/outfits[/penderie|/tenues]`,
+  `#/recettes`, `#/food`, `#/food/scan`, `#/health`, `#/m/<id>`,
+  `#/m/city/<ville>`, `#/m/gifts/<id>`, `#/m/sport`, `#/m/stats`,
+  `#/m/profiles`, `#/m/settings[/<section>]`, `#/settings`, `#/hub/<id>`.
+- **Les modules ne savent rien des univers** : ils restent montés par leur
+  id. Le regroupement vit dans `UNIVERS` et `ALIAS`. Un module qui change
+  de segment de lui-même (la penderie après un ajout) appelle
+  `App.syncSegment`.
+- **Deux niveaux** : niveau 1 = onglet et segment, avec la loupe à gauche ;
+  niveau 2 = une page (Mon sport, fiche d'un proche, autre ville, pages de
+  Moi) sans sous-navigation, avec une flèche retour. Moi n'allume aucun
+  onglet et ramène à l'écran d'où l'on vient.
+- **Mémoire** : chaque univers rouvre son dernier segment
+  (`dernier.<univers>`). Retoucher l'onglet actif remonte en haut, un
+  second toucher revient au segment par défaut.
+- **Ouverture** : sur Aujourd'hui au premier lancement de la journée, puis
+  sur le dernier écran vu (`dernier.route`, `dernier.jour`). Toutes ces
+  clés sont locales (préfixe `dernier.`), jamais synchronisées.
+- **Point de synchro** : sur la bulle avatar, plein quand tout est parti,
+  creux quand une modification attend (`Store.pending()`). Sans compte,
+  pas de point.
+- Le bouton grille et le hub « Tous les modules » n'existent plus ;
+  `App.openHub` ouvre la recherche.
 
 ### Les pop-up et le bouton retour
 
@@ -513,7 +543,7 @@ effacement ; ils s'activent dans Réglages.
   quand la liste de cadeaux correspondante l'est.
 - Avec un compte, chaque utilisateur n'accède qu'à ses propres données et à
   celles qui lui sont explicitement partagées (RLS vérifié par test).
-- Réglages → *Tout exporter* rend l'intégralité des données en JSON, et
+- Moi → Réglages → *Tout exporter* rend l'intégralité des données en JSON, et
   *Tout effacer* les supprime pour de bon.
 
 ---

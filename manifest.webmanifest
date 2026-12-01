@@ -23,8 +23,8 @@
     { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Qu'est-ce qu'on mange ?", "url": "./#/m/foods", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Qu'est-ce qu'on fait ?", "url": "./#/activities", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "Scanner un repas", "url": "./#/food/scan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Qu'est-ce qu'on mange ?", "url": "./#/manger/delices", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Qu'est-ce qu'on fait ?", "url": "./#/sortir/idees", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Scanner un repas", "url": "./#/forme/alimentation/scan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }
