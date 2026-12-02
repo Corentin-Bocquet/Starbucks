@@ -415,7 +415,7 @@
         if (app && id === 'fait') o.application = app;
         return o;
       }).filter(Boolean).slice(0, max);
-      const o = { id: id, titre: propre(s.titre).slice(0, 80) || PAR_ID[id].nom, items: items };
+      const o = { id: id, titre: PAR_ID[id].nom, items: items };
       if (id === 'lecon') {
         o.domaine = propre(s.domaine).slice(0, 40) || domaineDuJour().nom;
         o.question = propre(s.question).slice(0, 300);
