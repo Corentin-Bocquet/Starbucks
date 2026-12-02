@@ -27,9 +27,11 @@
       medaillier(r) +
       ligueBlock() +
 
-      '<div class="stats" style="margin-top:12px">' +
+      /* Quatre tuiles sur une ligne : la quatrième ne reste plus
+         seule sur la suivante. */
+      '<div class="stats quatre" style="margin-top:12px">' +
         tile('Série', (g.streak || 0) + ' j', 'flame') +
-        tile('Repas notés', String(Store.all('meals').length), 'fork') +
+        tile('Repas', String(Store.all('meals').length), 'fork') +
         tile('Séances', String(Store.all('seances').length), 'dumbbell') +
         tile('Favoris', String(Store.get('favs', []).length + Store.get('codexFav', []).length), 'star') +
       '</div>' +
@@ -78,10 +80,12 @@
 
       /* L'historique prenait le tiers de la page. C'est maintenant
          une carte qui ouvre le detail. */
-      '<div class="section">' + Cartes.grille([
-        { id: '__histo', titre: 'Mon historique', sous: 'Tout ce que j\'ai fait', ph: 'historique', type: 'icone' },
-        { id: '__ligue', titre: 'Ma ligue', sous: 'Le classement entre amis', ph: 'connue', type: 'icone' }
-      ]) + '</div>' +
+      /* « Ma ligue » répétait la carte de ligue du haut : il ne reste
+         que l'historique, en ligne de verre. */
+      '<div class="section"><button class="panel ligne-histo" data-kart="__histo">' +
+        '<span class="auj-ic">' + Icon('clock', 20) + '</span>' +
+        '<span class="tx"><b>Mon historique</b><small>Tout ce que j\'ai fait, jour par jour</small></span>' +
+        '<span class="auj-chev">' + Icon('next', 16) + '</span></button></div>' +
 
       '<div class="section"><p class="muted" style="font-size:11.5px;line-height:1.55">' +
       'Les points ne servent à rien d\'autre qu\'à se situer. Aucune fonctionnalité n\'est verrouillée derrière un palier, ' +
@@ -460,7 +464,7 @@
   const LABELS = {
     activite: 'Activités', etablissement: 'Adresses', aliment: 'Délices',
     cadeau: 'Cadeaux', media: 'Films et séries', meal: 'Repas',
-    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Recettes',
+    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Fiches de Manger',
     tirage: 'Idées tirées', 'humeur-tire': 'Humeurs proposées', humeur: 'Moments vécus'
   };
   const PHOTO_FAM = {
@@ -498,9 +502,6 @@
     });
   }
 
-  const iconFor = (k) => ({ activite: 'activity', etablissement: 'pin', aliment: 'fork', cadeau: 'gift',
-    media: 'film', meal: 'plate', tenue: 'shirt', calendrier: 'calendar', 'codex-open': 'coffee',
-    tirage: 'activity', 'humeur-tire': 'users', humeur: 'users' })[k] || 'clock';
 
   App.register('stats', { mount: mount });
   global.Stats = { mount };

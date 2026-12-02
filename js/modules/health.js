@@ -452,9 +452,14 @@
     const sous = j.seances
       ? pluriel(j.seances, 'séance', 'séances') + ' ' + quand + ' · ' + UI.fmt.n(j.kcal) + ' kcal'
       : (s7.seances ? pluriel(s7.seances, 'séance', 'séances') + ' cette semaine' : 'Rien de noté cette semaine');
+    /* La charge d'entraînement vit dans Mon sport ; la ligne en
+       donne le chiffre pour qu'on sache s'il faut y aller voir. */
+    let ch = null;
+    try { ch = Sport.charge ? Sport.charge() : null; } catch (e) { ch = null; }
+    const chTxt = ch && !ch.vide ? ' · charge ' + Math.round(ch.r * 100) + ' %' : '';
     return '<div class="section" style="padding-top:10px"><button class="panel ligne-sport" data-go="#/forme/sante/sport">' +
       '<span class="auj-ic">' + Icon('dumbbell', 20) + '</span>' +
-      '<span class="tx"><b>Mon sport</b><small>' + UI.esc(sous) + '</small></span>' +
+      '<span class="tx"><b>Mon sport</b><small>' + UI.esc(sous + chTxt) + '</small></span>' +
       '<span class="auj-chev">' + Icon('next', 16) + '</span></button></div>';
   }
 

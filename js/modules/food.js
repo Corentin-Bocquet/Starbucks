@@ -137,12 +137,12 @@
         bilanNutri() +
         ringsBlock(t, g) +
         addBlock() +
+        habituelBlock(isToday) +
         macroBlock(t, g) +
-        iaRow(t, g, isToday) +
-        resteBlock(t, g, isToday) +
-        analysisBlock() +
         mealsBlock(list) +
         waterBlock(g) +
+        cafeineBlock(list, isToday) +
+        conseilsBlock(t, g, isToday) +
       '</div>';
 
     bind();
@@ -176,7 +176,7 @@
       '<div class="ajr">' +
         '<svg viewBox="0 0 132 132" aria-hidden="true"><defs><linearGradient id="ajg" x1="0" x2="1" y1="0" y2="1">' +
           '<stop offset="0" stop-color="' + (over ? '#FFB36B' : '#5BE0F5') + '"/><stop offset="1" stop-color="' + (over ? '#FF5E7A' : '#7B8CFF') + '"/></linearGradient></defs>' +
-          '<circle cx="66" cy="66" r="' + R + '" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="14"/>' +
+          '<circle class="ajpiste" cx="66" cy="66" r="' + R + '" fill="none" stroke-width="14"/>' +
           (p > 0 ? '<circle cx="66" cy="66" r="' + R + '" fill="none" stroke="url(#ajg)" stroke-width="14" stroke-linecap="round" ' : '<circle r="0" ') +
             'stroke-dasharray="' + (C * p).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 66 66)"/></svg>' +
         '<div class="ajc"><b>' + UI.fmt.n(t.kcal) + '</b><small>sur ' + UI.fmt.n(g.kcal) + ' kcal</small></div>' +
@@ -289,11 +289,13 @@
      sur la maquette. Ils défilent si l'écran est étroit. */
   function addBlock() {
     const A = [
-      ['scan', 'camera', 'Photo du plat'], ['barcode', 'scan', 'Code-barres'], ['search', 'search', 'Chercher'],
-      ['manual', 'edit', 'À la main'], ['fromcodex', 'pot', 'Mes recettes']
+      ['scan', 'camera', 'Photo', 'Photo du plat'], ['barcode', 'scan', 'Code-barres', 'Code-barres'], ['search', 'search', 'Chercher', 'Chercher un aliment'],
+      ['manual', 'edit', 'À la main', 'Saisir à la main'], ['fromcodex', 'pot', 'Manger', 'Depuis Café, Bar, Recettes']
     ];
-    return '<div class="carres">' + A.map((x) =>
-      '<button class="carre" data-act="' + x[0] + '">' + Icon(x[1], 22) + '<span>' + x[2] + '</span></button>').join('') + '</div>';
+    /* Cinq façons, toutes visibles d'un coup : la cinquième ne se
+       cache plus derrière un défilement. */
+    return '<div class="carres cinq">' + A.map((x) =>
+      '<button class="carre" data-act="' + x[0] + '" aria-label="' + UI.attr(x[3]) + '">' + Icon(x[1], 22) + '<span>' + x[2] + '</span></button>').join('') + '</div>';
   }
 
   /* Un repas = une carte de verre : son nom, ce qu'il contient en
@@ -329,14 +331,112 @@
       ? '<span class="thumb"><img loading="lazy" src="' + UI.attr(m.photoUrl || m.image) + '" alt=""></span>'
       : '';
     const ligne = '<div class="rowitem" data-meal="' + UI.attr(m.id) + '">' + vign +
-      '<span class="tx"><b>' + UI.esc(m.nom) + '</b><small>' + q + (m.brand ? ' · ' + UI.esc(m.brand) : '') + '</small></span>' +
-      '<span class="rt tabnum">' + UI.fmt.n(m.kcal) + ' kcal</span></div>';
+      '<span class="tx"><b>' + UI.esc(m.nom) + '</b><small>' + [q, m.brand ? UI.esc(m.brand) : '', m.caf ? UI.fmt.n(m.caf) + ' mg de caféine' : ''].filter(Boolean).join(' · ') + '</small></span>' +
+      (m.aEstimer
+        ? '<span class="rt badge-estimer">à estimer</span>'
+        : '<span class="rt tabnum">' + (m.estime ? '<i class="env">env.</i>' : '') + UI.fmt.n(m.kcal) + ' kcal</span>') + '</div>';
     /* Tirer la ligne vers la gauche decouvre les deux actions
        qu'on fait vraiment : dupliquer et supprimer. */
     return global.Gestes ? Gestes.ligne(ligne, [
       { id: 'dup:' + m.id, icon: 'copy', label: 'Copier', classe: 'accent' },
       { id: 'del:' + m.id, icon: 'trash', label: 'Retirer', classe: 'danger' }
     ]) : ligne;
+  }
+
+  /* ============================================================
+     Comme d'habitude
+
+     Ce qu'on mange souvent au même moment revient en un toucher :
+     un repas noté au moins trois fois en 14 jours sur ce moment de
+     la journée (petit-déjeuner, déjeuner…), pas encore noté
+     aujourd'hui. On reprend la dernière fois telle quelle.
+     ============================================================ */
+  function habitudes(slot) {
+    const debut = UI.day.add(UI.day.today(), -14);
+    const auj = UI.day.today();
+    const deja = new Set(entries(auj).filter((m) => m.slot === slot).map((m) => global.ALIMENTS ? ALIMENTS.norm(m.nom) : m.nom));
+    const par = new Map();
+    Store.all('meals').forEach((m) => {
+      if (m.slot !== slot || m.day < debut || m.day >= auj || m.aEstimer) return;
+      const k = global.ALIMENTS ? ALIMENTS.norm(m.nom) : m.nom;
+      const x = par.get(k) || { n: 0, jours: new Set(), dernier: m };
+      x.jours.add(m.day); x.n = x.jours.size;
+      if ((m._at || 0) >= (x.dernier._at || 0)) x.dernier = m;
+      par.set(k, x);
+    });
+    return Array.from(par.entries()).filter(([k, x]) => x.n >= 3 && !deja.has(k))
+      .sort((a, b) => b[1].n - a[1].n).slice(0, 3).map(([, x]) => x.dernier);
+  }
+  function habituelBlock(isToday) {
+    if (!isToday) return '';
+    const slot = guessSlot();
+    const l = habitudes(slot);
+    if (!l.length) return '';
+    const nomSlot = (SLOTS.find((x) => x.id === slot) || {}).nom || '';
+    return '<div class="habitude"><small class="eyebrow">Comme d\'habitude · ' + UI.esc(nomSlot.toLowerCase()) + '</small>' +
+      '<div class="habchips">' + l.map((m) =>
+        '<button class="habchip" data-hab="' + UI.attr(m.id) + '" aria-label="Ajouter ' + UI.attr(m.nom) + '">' + Icon('plus', 14) +
+          '<span>' + UI.esc(m.nom) + '</span><i class="tabnum">' + UI.fmt.n(m.kcal) + ' kcal</i></button>').join('') + '</div></div>';
+  }
+  function ajouterHabitude(id) {
+    const m = Store.find('meals', id);
+    if (!m) return;
+    const copie = Object.assign({}, m);
+    delete copie.id; delete copie._up; delete copie._at;
+    const n = addEntry(copie, guessSlot(), { day: UI.day.today(), toast: false });
+    UI.haptic('success');
+    UI.toast(m.nom + ' ajouté', 5000, { label: 'Annuler', fn: () => { Store.del('meals', n.id); render(); } });
+  }
+
+  /* ============================================================
+     La caféine du jour
+
+     Comptée sur ce qui est consigné : les cafés du Codex portent
+     leur caféine, et les anciennes lignes la retrouvent par leur
+     nom. Repère doux, pas un avis médical : 400 mg par jour pour un
+     adulte (repère européen), et après 14 h un café peut encore
+     peser sur la nuit.
+     ============================================================ */
+  const CAF_TAILLE = { tall: 355 / 473, grande: 1, venti: 591 / 473 };
+  function cafeineDe(m) {
+    if (m.caf != null) return Number(m.caf) || 0;
+    if (typeof DRINKS === 'undefined') return 0;
+    const p = String(m.nom || '').split(' · ');
+    const d = DRINKS.find((x) => x.nom === p[0]);
+    if (!d || !d.caf) return 0;
+    const f = CAF_TAILLE[String(p[1] || 'grande').toLowerCase()] || 1;
+    return Math.round(d.caf * f * (Number(m.qty) > 0 && m.unit !== 'g' && m.unit !== 'ml' ? Number(m.qty) : 1));
+  }
+  function cafeineBlock(list, isToday) {
+    const avec = list.filter((m) => cafeineDe(m) > 0);
+    if (!avec.length) return '';
+    const tot = avec.reduce((a, m) => a + cafeineDe(m), 0);
+    const tard = avec.some((m) => m._at && new Date(m._at).getHours() >= 14 && m.day === UI.day.today());
+    const apres14 = isToday && new Date().getHours() >= 14;
+    const pct = Math.min(100, tot / 400 * 100);
+    const note = tot > 400 ? 'Au-dessus du repère de 400 mg : à surveiller, pas un avis médical.'
+      : tard ? 'Un café après 14 h peut encore raccourcir la nuit.'
+      : apres14 ? 'Après 14 h, un déca ménage ton sommeil.'
+      : 'Repère : 400 mg par jour pour un adulte.';
+    return '<div class="panel cafeine">' +
+      '<div class="row-between"><b class="cafti">' + Icon('coffee', 17) + 'Caféine</b>' +
+        '<span class="muted tabnum">' + UI.fmt.n(tot) + ' mg · ' + avec.length + ' boisson' + (avec.length > 1 ? 's' : '') + '</span></div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct.toFixed(0) + '%"></div></div>' +
+      '<p class="cafnote' + (tot > 400 || tard ? ' doux' : '') + '">' + UI.esc(note) + '</p></div>';
+  }
+
+  /* « Quoi manger ? » et « Analyser » rangés dans un repli Conseils :
+     l'écran sert d'abord à noter. Le repli s'ouvre seul quand une
+     réponse de l'IA est là. */
+  let conseilsOuverts = false;
+  function conseilsBlock(t, g, isToday) {
+    const ia = iaRow(t, g, isToday), reste = resteBlock(t, g, isToday), ana = analysisBlock();
+    if (!ia && !reste && !ana) return '';
+    const ouvert = conseilsOuverts || !!reste || !!ana;
+    return '<details class="repli conseils"' + (ouvert ? ' open' : '') + '>' +
+      '<summary><span class="tx"><b>Conseils</b><small>Quoi manger ensuite, analyse du jour</small></span>' +
+        '<span class="rchev" aria-hidden="true">' + Icon('next', 15) + '</span></summary>' +
+      '<div class="rcorps">' + ia + reste + ana + '</div></details>';
   }
 
   /* ============================================================
@@ -378,7 +478,7 @@
     const vReste = isToday && reste >= 150 && (!(cr && Math.abs(cr.reste - reste) < 120) || Store.get('ferme.reste.' + viewDay, false));
     const vAna = !Store.get('analysis.' + viewDay, null) || Store.get('ferme.analyse.' + viewDay, false);
     if (!vReste && !vAna) return '';
-    return '<div class="section" style="padding-top:12px"><div class="row" style="gap:8px">' +
+    return '<div class="ia-boutons"><div class="row" style="gap:8px">' +
       (vReste ? '<button class="btn primary grow" data-act="reste">' + Icon('sparkle', 16) + 'Quoi manger ?</button>' : '') +
       (vAna ? '<button class="btn grow" data-act="analyse">' + Icon('activity', 16) + 'Analyser</button>' : '') +
       '</div></div>';
@@ -514,6 +614,9 @@
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => actions[b.dataset.act] && actions[b.dataset.act]());
     root.querySelectorAll('[data-addslot]').forEach((b) => b.onclick = () => actions.search(b.dataset.addslot));
     root.querySelectorAll('[data-meal]').forEach((b) => b.onclick = () => openMeal(b.dataset.meal));
+    root.querySelectorAll('[data-hab]').forEach((b) => b.onclick = () => ajouterHabitude(b.dataset.hab));
+    const cons = root.querySelector('.conseils');
+    if (cons) cons.addEventListener('toggle', () => { conseilsOuverts = cons.open; });
     const pli = root.querySelector('.macros-pli');
     if (pli) pli.addEventListener('toggle', () => { macrosOuvertes = pli.open; });
   }
@@ -537,21 +640,79 @@
   }
 
   /* ---------- Ajout ---------- */
-  function addEntry(item, slot) {
+  /* Jamais de 0 kcal silencieux : une ligne sans calories connues
+     part au journal avec le badge « à estimer ». Si l'IA répond,
+     l'estimation arrive en fond et le badge tombe ; sinon il reste,
+     et un toucher sur la ligne permet de corriger.
+     opts : { day, toast: false | 'voir' } */
+  function addEntry(item, slot, opts) {
+    const o = opts || {};
+    const day = o.day || viewDay;
+    const kc = Number(item.kcal);
+    const inconnu = !(kc > 0) && !item.zeroOk;
     const m = Store.add('meals', Object.assign({
-      day: viewDay, slot: slot || item.slot || guessSlot(),
+      day: day, slot: slot || item.slot || guessSlot(),
       nom: item.nom, qty: item.qty || null, unit: item.unit || 'g', brand: item.brand || '',
-      kcal: Math.round(item.kcal || 0),
+      kcal: inconnu ? 0 : Math.round(kc || 0),
       prot: r1(item.prot), carb: r1(item.carb), fat: r1(item.fat),
       fiber: r1(item.fiber), sugar: r1(item.sugar), sodium: Math.round(item.sodium || 0),
       src: item.src || 'manual'
-    }));
+    }, item.caf ? { caf: Math.round(item.caf) } : {},
+       inconnu ? { aEstimer: true } : {},
+       item.estime ? { estime: true } : {},
+       item.photoUrl ? { photoUrl: item.photoUrl } : {}, item.image ? { image: item.image } : {}));
     Store.log('meal', { id: m.id, nom: m.nom, kcal: m.kcal });
     if (global.Game) Game.award('repas', 10);
-    Store.set('analysis.' + viewDay, null);
+    Store.set('analysis.' + day, null);
     render();
-    UI.toast(item.nom + ' ajouté');
+    if (o.toast === 'voir') {
+      UI.toast((inconnu ? 'Ajouté, calories à estimer' : 'Ajouté au journal'), 4000, { label: 'Voir', fn: () => {
+        viewDay = day; if (global.App) App.go('#/forme/alimentation');
+      } });
+    } else if (o.toast !== false) {
+      UI.toast(item.nom + (inconnu ? ' ajouté · calories à estimer' : ' ajouté'), inconnu ? 3200 : null);
+    }
+    if (inconnu) estimerEnFond(m.id);
     return m;
+  }
+
+  /* L'estimation d'une ligne « à estimer » : la table d'aliments
+     d'abord (sans réseau), puis l'IA si elle est là. */
+  function depuisTable(nom, qty, unit) {
+    if (!global.ALIMENTS) return null;
+    const r = ALIMENTS.chercher(nom, 1)[0];
+    /* chercher() exige tous les mots du nom : « pizza » trouve la
+       margherita, « gratin de chou » ne trouve rien d'approchant. */
+    if (!r) return null;
+    const n = Number(qty) > 0 ? Number(qty) : 1;
+    const grams = /^(g|ml)$/i.test(unit || '') ? n : (r.defaultQty || 100) * n;
+    const f = grams / 100;
+    return { kcal: r.kcal100 * f, prot: (r.per100.prot || 0) * f, carb: (r.per100.carb || 0) * f, fat: (r.per100.fat || 0) * f,
+      fiber: (r.per100.fiber || 0) * f, sugar: (r.per100.sugar || 0) * f, sodium: (r.per100.sodium || 0) * f };
+  }
+  async function estimer(m) {
+    const t = depuisTable(m.nom, m.qty, m.unit);
+    if (t && t.kcal > 0) return t;
+    if (!AI.available()) return null;
+    const est = await AI.json(
+      'Valeurs nutritionnelles réalistes pour : ' + m.nom + ', quantité ' + (m.qty || 1) + ' ' + (m.unit || 'portion') + '. Base de données française.',
+      AI.T.obj({ kcal: AI.T.num(''), proteines: AI.T.num(''), glucides: AI.T.num(''), lipides: AI.T.num(''), fibres: AI.T.num(''), sucres: AI.T.num(''), sodium: AI.T.num('') }),
+      { ttl: 30 * 86400e3 });
+    return est && est.kcal > 0 ? { kcal: est.kcal, prot: est.proteines, carb: est.glucides, fat: est.lipides, fiber: est.fibres, sugar: est.sucres, sodium: est.sodium } : null;
+  }
+  async function estimerEnFond(id, bruyant) {
+    const m = Store.find('meals', id);
+    if (!m) return false;
+    let e = null;
+    try { e = await estimer(m); } catch (err) { e = null; }
+    if (!e) { if (bruyant) UI.toast('Pas d\'estimation possible : corrige à la main'); return false; }
+    const patch = { kcal: Math.round(e.kcal), prot: r1(e.prot), carb: r1(e.carb), fat: r1(e.fat), fiber: r1(e.fiber),
+      sugar: r1(e.sugar), sodium: Math.round(e.sodium || 0), aEstimer: false, estime: true };
+    Store.put('meals', id, patch);
+    Store.set('analysis.' + m.day, null);
+    render();
+    if (bruyant) UI.toast('Estimé : ' + UI.fmt.n(patch.kcal) + ' kcal');
+    return true;
   }
   const r1 = (v) => v == null ? 0 : Math.round(Number(v) * 10) / 10;
 
@@ -618,6 +779,8 @@
         '</div>' +
         '<p class="aide">En ' + UI.esc(cur.unit) + '. Tout le reste suit automatiquement.</p>' +
 
+        (m.aEstimer ? '<div class="warn estimer"><b>Calories à estimer.</b> Entre-les, ou laisse EVER les estimer.' +
+          '<button class="btn sm" data-estimer>' + Icon('sparkle', 15) + 'Estimer</button></div>' : '') +
         '<h4 class="ftitre">Valeurs</h4>' +
         '<div class="macros">' + CHAMPS.map(ligne).join('') + '</div>' +
         '<p class="aide">Corrige une valeur seule si le produit sort de l\'ordinaire : elle ne bouge plus toute seule.</p>' +
@@ -662,6 +825,8 @@
         sh.querySelector('[data-ok]').onclick = () => {
           const patch = { qty: cur.qty, unit: cur.unit };
           CHAMPS.forEach(([k]) => { patch[k] = Math.round(cur[k] * 10) / 10; });
+          /* Des calories entrées à la main font tomber le badge. */
+          if (patch.kcal > 0) patch.aEstimer = false;
           Store.put('meals', id, patch);
           Store.set('analysis.' + viewDay, null);
           UI.closeSheet(); UI.haptic('success'); UI.toast('Modifié'); render();
@@ -671,6 +836,13 @@
           Store.set('analysis.' + viewDay, null); render(); UI.toast('Supprimé');
         };
         sh.querySelector('[data-dup]').onclick = () => { UI.closeSheet(); addEntry(m, m.slot); };
+        const est = sh.querySelector('[data-estimer]');
+        if (est) est.onclick = async () => {
+          est.classList.add('is-loading');
+          const ok = await estimerEnFond(id, true);
+          est.classList.remove('is-loading');
+          if (ok) UI.closeSheet();
+        };
       } }
     );
   }
@@ -925,18 +1097,6 @@
     });
   }
 
-  function recentSuggestions(slot) {
-    const seen = new Map();
-    Store.all('meals').slice().reverse().forEach((m) => { if (!seen.has(m.nom)) seen.set(m.nom, m); });
-    const rows = Array.from(seen.values()).slice(0, 8);
-    if (!rows.length) return '<p class="muted" style="font-size:13px">Tape au moins deux lettres. La base Open Food Facts couvre les produits emballes et les codes-barres.</p>';
-    return '<h4 style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Recemment</h4>' +
-      '<div class="list">' + rows.map((m) =>
-        '<button class="rowitem" data-pick=\'' + UI.attr(JSON.stringify(mealToPick(m))) + '\'>' +
-          '<span class="ic">' + Icon('clock', 17) + '</span>' +
-          '<span class="tx"><b>' + UI.esc(m.nom) + '</b><small>' + UI.fmt.n(m.qty) + ' ' + UI.esc(m.unit) + ' · ' + UI.fmt.n(m.kcal) + ' kcal</small></span>' +
-          '<span class="rt">' + Icon('next', 15) + '</span></button>').join('') + '</div>';
-  }
   const safe100 = (v, q) => (q ? (Number(v) || 0) / q * 100 : (Number(v) || 0));
 
   async function offSearch(q) {
@@ -1089,16 +1249,13 @@
           const v = sh.querySelector('[data-v]');
           const etat = sh.querySelector('[data-etat]');
           const dire = (t) => { if (etat) etat.textContent = t; };
+          /* Déclaré avant les boutons : « Saisir le code » touché
+             pendant l'ouverture de la caméra appelait fin(), qui
+             lisait natif avant sa déclaration et plantait. */
+          let natif = null;
 
           sh.querySelector('[data-scanphoto]').onclick = () => { fin(); UI.closeSheet(); barcodePhoto(slot); };
-          sh.querySelector('[data-saisie]').onclick = async () => {
-            fin(); UI.closeSheet();
-            const r = await UI.promptSheet('Le code du produit',
-              [{ name: 'code', label: 'Les chiffres sous les barres', type: 'text', inputmode: 'numeric', placeholder: '3017620422003' }],
-              { submit: 'Chercher', art: 'codebarre', teinte: ['#1F5E93', '#4E93CE'] });
-            const c = r && String(r.code || '').replace(/\D/g, '');
-            if (c && c.length >= 8) lookupBarcode(c, slot);
-          };
+          sh.querySelector('[data-saisie]').onclick = () => { fin(); UI.closeSheet(); saisirCode(slot); };
 
           try {
             flux = await navigator.mediaDevices.getUserMedia({
@@ -1126,7 +1283,6 @@
                échouait alors en silence, à l'infini) ;
              - ZXing, sur une image recadrée au centre, cinq fois par
                seconde. C'est lui qui fait le travail sur iPhone. */
-          let natif = null;
           if ('BarcodeDetector' in global) {
             try {
               const f = global.BarcodeDetector.getSupportedFormats ? await global.BarcodeDetector.getSupportedFormats() : [];
@@ -1205,10 +1361,21 @@
     );
   }
 
+  /* Les chiffres sous les barres, tapés à la main : marche sans
+     caméra et sans IA. */
+  async function saisirCode(slot) {
+    const r = await UI.promptSheet('Le code du produit',
+      [{ name: 'code', label: 'Les chiffres sous les barres', type: 'text', inputmode: 'numeric', placeholder: '3017620422003' }],
+      { submit: 'Chercher', art: 'codebarre', teinte: ['#1F5E93', '#4E93CE'] });
+    const c = r && String(r.code || '').replace(/\D/g, '');
+    if (c && c.length >= 8) lookupBarcode(c, slot);
+    else if (r) UI.toast('Il faut au moins 8 chiffres');
+  }
+
   function barcodePhoto(slot) {
     if (!AI.available()) return UI.echecIA('NO_KEY', {
-      titre: 'Lire un code en photo demande une clé IA',
-      repli: { nom: 'Saisir le produit à la main', faire: () => manualFlow('', slot) }
+      titre: 'Pas de caméra pour lire le code',
+      repli: { nom: 'Taper les chiffres du code', faire: () => saisirCode(slot) }
     });
     Photos.pick(async (f) => {
       if (!f) return;
@@ -1232,14 +1399,106 @@
     }, { capture: 'environment' });
   }
 
+  /* ============================================================
+     Code-barres inconnu
+
+     Un produit absent d'Open Food Facts (ou sans calories) n'est
+     plus un cul-de-sac. On propose de photographier l'étiquette
+     nutritionnelle (lue par l'IA quand elle est là), ou de remplir
+     les valeurs pour 100 g. Dans les deux cas le produit est retenu
+     sous son code (produitsPerso) : au prochain scan, il est connu.
+     ============================================================ */
+  const persos = () => Store.get('produitsPerso', {}) || {};
+  function retenirProduit(code, r) {
+    const p = persos(); p[code] = Object.assign({}, r, { src: 'perso', code: code }); Store.set('produitsPerso', p);
+  }
+
   async function lookupBarcode(code, slot) {
+    slot = slot || guessSlot();
+    const perso = persos()[code];
+    if (perso) return askQuantity(perso, slot);
     UI.toast('Produit ' + code + '…');
     const rows = await offSearch(code);
-    if (!rows.length) {
-      UI.toast('Produit inconnu de la base');
-      return manualFlow('', slot);
+    if (rows.length) return askQuantity(rows[0], slot);
+    produitInconnu(code, slot);
+  }
+
+  function produitInconnu(code, slot) {
+    const ia = AI.available();
+    UI.openSheet('<div class="mtete" style="--t1:#1F5E93;--t2:#4E93CE">' +
+        (global.Anime ? '<span class="ill">' + Anime.art('codebarre', 46) + '</span>' : '') +
+        '<h2>Produit inconnu</h2><p>Code ' + UI.esc(code) + '. Ajoute-le une fois, il sera reconnu ensuite.</p></div>' +
+      '<div class="mbody">' +
+        (ia ? '<button class="btn primary block lg" data-etiquette>' + Icon('camera', 18) + 'Photographier l\'étiquette</button>' +
+              '<p class="aide">Le tableau « Valeurs nutritionnelles » au dos du paquet.</p>' : '') +
+        '<button class="btn block' + (ia ? '' : ' primary lg') + '" style="margin-top:' + (ia ? '10' : '0') + 'px" data-form>' + Icon('edit', 16) + 'Saisir les valeurs pour 100 g</button>' +
+      '</div>',
+      { onMount: (sh) => {
+        const e = sh.querySelector('[data-etiquette]');
+        if (e) e.onclick = () => { UI.closeSheet(); lireEtiquette(code, slot); };
+        sh.querySelector('[data-form]').onclick = () => { UI.closeSheet(); formulaire100(code, slot); };
+      } });
+  }
+
+  const ETIQUETTE = AI.T.obj({
+    nom: AI.T.str('Le nom du produit si visible, sinon une description courte en francais'),
+    kcal: AI.T.num('Energie en kcal pour 100 g ou 100 ml'),
+    proteines: AI.T.num('Proteines pour 100 g'), glucides: AI.T.num('Glucides pour 100 g'),
+    sucres: AI.T.num('Dont sucres pour 100 g'), lipides: AI.T.num('Matieres grasses pour 100 g'),
+    fibres: AI.T.num('Fibres pour 100 g'), sel: AI.T.num('Sel en grammes pour 100 g'),
+    liquide: AI.T.bool('Vrai si les valeurs sont pour 100 ml')
+  }, ['kcal']);
+
+  function lireEtiquette(code, slot) {
+    Photos.pick(async (f) => {
+      if (!f) return;
+      UI.openSheet('<div class="mbody">' + UI.thinking('Lecture de l\'étiquette…') + '</div>');
+      try {
+        const img = await AI.shrink(f, 1280, 0.85);
+        const r = await AI.vision([img],
+          "Photo d'un tableau de valeurs nutritionnelles. Recopie les valeurs POUR 100 g (ou 100 ml), pas par portion. Si l'energie n'est donnee qu'en kJ, divise par 4,184.",
+          ETIQUETTE, { cache: false });
+        if (!r || !(r.kcal > 0)) throw new Error('illisible');
+        UI.closeSheet();
+        formulaire100(code, slot, r);
+      } catch (e) {
+        UI.closeSheet();
+        UI.echecIA(e, { titre: 'L\'étiquette n\'a pas pu être lue',
+          reessayer: () => lireEtiquette(code, slot),
+          repli: { nom: 'Saisir les valeurs pour 100 g', faire: () => formulaire100(code, slot) } });
+      }
+    }, { capture: 'environment' });
+  }
+
+  /* Le formulaire « pour 100 g », prérempli par l'étiquette lue. */
+  async function formulaire100(code, slot, lu) {
+    const v = lu || {};
+    const liquide = v.liquide === true || v.liquide === 'oui';
+    const res = await UI.promptSheet('Valeurs pour 100 ' + (liquide ? 'ml' : 'g'), [
+      { name: 'nom', label: 'Nom du produit', value: v.nom || '', placeholder: 'Biscuits au chocolat' },
+      { name: 'kcal', label: 'Calories pour 100 ' + (liquide ? 'ml' : 'g'), type: 'number', inputmode: 'decimal', value: v.kcal || '' },
+      { name: 'prot', label: 'Protéines (g)', type: 'number', inputmode: 'decimal', value: v.proteines != null ? v.proteines : '' },
+      { name: 'carb', label: 'Glucides (g)', type: 'number', inputmode: 'decimal', value: v.glucides != null ? v.glucides : '' },
+      { name: 'fat', label: 'Lipides (g)', type: 'number', inputmode: 'decimal', value: v.lipides != null ? v.lipides : '' },
+      { name: 'portion', label: 'Portion habituelle (' + (liquide ? 'ml' : 'g') + ')', type: 'number', inputmode: 'decimal', value: 100 }
+    ], { submit: 'Enregistrer le produit', art: 'codebarre', teinte: ['#1F5E93', '#4E93CE'] });
+    if (!res) return;
+    const kcal = Number(res.kcal);
+    const r = {
+      nom: res.nom || 'Produit ' + code, brand: '', base: liquide ? 'ml' : 'g',
+      kcal100: kcal > 0 ? Math.round(kcal) : 0,
+      per100: { prot: Number(res.prot) || 0, carb: Number(res.carb) || 0, fat: Number(res.fat) || 0,
+        fiber: Number(v.fibres) || 0, sugar: Number(v.sucres) || 0, sodium: v.sel ? Math.round(v.sel * 400) : 0 },
+      defaultQty: Number(res.portion) || 100
+    };
+    if (!(kcal > 0)) {
+      /* Sans calories, on ne retient pas le produit : on le note
+         quand même, badge « à estimer ». */
+      return addEntry({ nom: r.nom, qty: r.defaultQty, unit: r.base, kcal: null, src: 'barcode' }, slot);
     }
-    askQuantity(rows[0], slot || guessSlot());
+    retenirProduit(code, r);
+    UI.toast('Produit retenu pour la prochaine fois');
+    askQuantity(Object.assign({}, r, { src: 'perso' }), slot);
   }
 
   /* ============================================================
@@ -1255,36 +1514,37 @@
   function codexFlow(slot) {
     slot = slot || guessSlot();
     const favs = (global.Codex && Codex.favorites) ? Codex.favorites() : [];
-
-    const boissons = (typeof DRINKS !== 'undefined' ? DRINKS : [])
-      .map((d) => ({ nom: d.nom, kcal: d.kcal, img: IMG[d.id] }));
-    const cocktails = (typeof COCKTAILS !== 'undefined' ? COCKTAILS : [])
-      .map((d) => ({ nom: d.nom, kcal: null, img: IMG['ck-' + d.id] }));
-    const plats = (typeof MAMIE !== 'undefined' ? MAMIE : [])
-      .map((d) => ({ nom: d.nom, kcal: null, img: IMG['mm-' + (d.img || 'crepes-bocuse')] }));
-
-    const favRows = favs.map((f) => ({
-      nom: f.nom, kcal: f.kcal != null ? f.kcal : null,
-      img: f.tab === 'sb' ? IMG[f.id] : f.tab === 'ck' ? IMG['ck-' + f.id] : IMG['mm-' + f.id]
-    }));
+    /* Les calories viennent du Codex : taille Grande pour le Café,
+       estimées dose par dose au Bar et par part en Recettes. */
+    const entree = (tab, id) => global.Codex && Codex.pourJournal ? Codex.pourJournal(tab, id, { parts: 1 }) : null;
+    const ligne = (tab, d, img) => {
+      const e = entree(tab, d.id) || { kcal: null };
+      return { tab: tab, id: d.id, nom: d.nom, kcal: e.kcal, estime: e.estime, img: img };
+    };
+    const boissons = (typeof DRINKS !== 'undefined' ? DRINKS : []).map((d) => ligne('sb', d, IMG[d.id]));
+    const cocktails = (typeof COCKTAILS !== 'undefined' ? COCKTAILS : []).map((d) => ligne('ck', d, IMG['ck-' + d.id]));
+    const plats = (typeof MAMIE !== 'undefined' ? MAMIE : []).map((d) => ligne('mm', d, IMG['mm-' + (d.img || 'crepes-bocuse')]));
+    const tous = { sb: boissons, ck: cocktails, mm: plats };
+    const favRows = favs.map((f) => (tous[f.tab] || []).find((r) => r.id === f.id)).filter(Boolean);
 
     const bloc = (titre, rows) => rows.length
-      ? '<h4 style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px">' + titre + '</h4>' +
+      ? '<h4 class="ftitre">' + titre + '</h4>' +
         '<div class="list">' + rows.map((r) =>
-          '<button class="rowitem" data-c="' + UI.attr(r.nom) + '" data-k="' + (r.kcal == null ? '' : r.kcal) + '">' +
+          '<button class="rowitem" data-c="' + UI.attr(r.nom) + '" data-tab="' + r.tab + '" data-id="' + UI.attr(r.id) + '">' +
             (r.img ? '<span class="thumb"><img loading="lazy" src="' + UI.attr(r.img) + '" alt=""></span>'
                    : '<span class="ic">' + Icon('coffee', 17) + '</span>') +
             '<span class="tx"><b>' + UI.esc(r.nom) + '</b></span>' +
-            '<span class="rt tabnum">' + (r.kcal != null ? UI.fmt.n(r.kcal) + ' kcal' : Icon('next', 15)) + '</span>' +
+            (r.kcal != null ? '<span class="rt tabnum">' + (r.estime ? '<i class="env">env.</i>' : '') + UI.fmt.n(r.kcal) + ' kcal</span>'
+              : '<span class="rt badge-estimer">à estimer</span>') +
           '</button>').join('') + '</div>'
       : '';
 
     UI.openSheet(
       '<div class="mbody" style="padding-top:6px">' +
-        '<h2 style="font-size:22px;margin-bottom:2px">Mes boissons et recettes</h2>' +
-        '<p class="muted" style="font-size:13px">Tout ce qui est dans Café, Bar et Recettes.</p>' +
+        '<h2 style="font-size:22px;margin-bottom:2px">Depuis Manger</h2>' +
+        '<p class="muted" style="font-size:13px">Café en taille Grande, cocktail au verre, recette à la part.</p>' +
         '<label class="search" style="box-shadow:var(--sh-inset);margin-top:12px">' + Icon('search', 17) +
-          '<input type="search" data-cq placeholder="Filtrer…" autocomplete="off"></label>' +
+          '<input type="search" data-cq placeholder="Filtrer…" autocomplete="off" aria-label="Filtrer"></label>' +
         '<div data-cout>' +
           bloc('Mes favoris', favRows) +
           bloc('Café', boissons) +
@@ -1293,28 +1553,29 @@
         '</div>' +
       '</div>',
       { onMount: (sh) => {
-          const bind = () => sh.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
+          sh.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
             UI.closeSheet();
-            const k = b.dataset.k;
-            if (k === '') return manualFlow(b.dataset.c, slot);
-            addEntry({ nom: b.dataset.c, kcal: +k, qty: 1, unit: 'portion', src: 'manual' }, slot);
+            const e = entree(b.dataset.tab, b.dataset.id) || { nom: b.dataset.c, kcal: null, qty: 1, unit: 'portion' };
+            addEntry(e, slot);
           });
-          bind();
           const q = sh.querySelector('[data-cq]'), out = sh.querySelector('[data-cout]');
           q.oninput = () => {
-            const v = ALIMENTS ? ALIMENTS.norm(q.value) : q.value.toLowerCase();
-            if (!v) { out.querySelectorAll('[data-c]').forEach((b) => b.style.display = ''); return; }
+            const v = global.ALIMENTS ? ALIMENTS.norm(q.value) : q.value.toLowerCase();
             out.querySelectorAll('[data-c]').forEach((b) => {
-              const n = ALIMENTS ? ALIMENTS.norm(b.dataset.c) : b.dataset.c.toLowerCase();
-              b.style.display = n.indexOf(v) >= 0 ? '' : 'none';
+              const n = global.ALIMENTS ? ALIMENTS.norm(b.dataset.c) : b.dataset.c.toLowerCase();
+              b.style.display = !v || n.indexOf(v) >= 0 ? '' : 'none';
             });
           };
         } }
     );
   }
 
+  /* Depuis Manger (fiches Café, Bar, Recettes, Délices) : toujours
+     sur aujourd'hui, quel que soit le jour affiché ici, et sans
+     quitter l'écran. Le toast propose d'aller voir. */
   function quickAdd(item) {
-    addEntry({ nom: item.nom, kcal: item.kcal || 0, qty: 1, unit: 'portion', src: 'manual' }, guessSlot());
+    return addEntry(Object.assign({ qty: 1, unit: 'portion', src: 'manual' }, item, { kcal: item.kcal == null ? null : item.kcal }),
+      item.slot || guessSlot(), { day: UI.day.today(), toast: 'voir' });
   }
 
   /* ---------- Analyse du jour ---------- */
@@ -1514,7 +1775,7 @@
     return avant;
   }
 
-  global.Food = { mount, quickAdd, totals, entries, goals, summary, Bridge, SLOTS, addEntry, analyse,
+  global.Food = { mount, quickAdd, depuisTable, cafeineDe, totals, entries, goals, summary, Bridge, SLOTS, addEntry, analyse,
     ajouter, eau, water: (d) => water(d || UI.day.today()), setWater: (v, d) => { setWater(v, d || UI.day.today()); render(); } };
   App.register('food', { mount: mount, unmount: unmount });
 })(window);

@@ -574,6 +574,7 @@
       '</div>' +
       (j.seances ? jourBlock(j) : videDuJour()) +
       enteteBlock(s7) +
+      chargeBlock() +
       carteDuCorps(7) +
       historiqueBlock() +
       '</div>';
@@ -596,11 +597,11 @@
   /* Un jour sans rien n'est pas une erreur : c'est un jour de repos
      ou un oubli. On le dit, et on propose de le remplir. */
   function videDuJour() {
+    /* Une ligne suffit : la barre de jour dit déjà « Aucune séance »,
+       un grand état vide repoussait la semaine sous le pli. */
     const passe = leJour !== UI.day.today();
-    return '<div class="section">' +
-      UI.empty('dumbbell', passe ? 'Rien noté ce jour-là' : 'Rien encore aujourd\'hui',
-        passe ? 'Tu peux toujours l\'ajouter, les boutons au-dessus enregistrent sur ce jour.'
-              : 'Une séance de muscu ou un sport, les deux boutons au-dessus.') + '</div>';
+    return '<p class="sport-vide">' + (passe ? 'Rien noté ce jour-là : les deux boutons enregistrent sur ce jour.'
+      : 'Rien encore aujourd\'hui.') + '</p>';
   }
 
   function enteteBlock(s7) {
@@ -614,6 +615,68 @@
         '</div>' +
         '<p class="muted" style="font-size:12.5px;margin-top:12px">Sur les sept derniers jours.</p>' +
       '</div></div>';
+  }
+
+  /* ============================================================
+     La charge d'entraînement
+
+     Elle vivait dans l'ancien bilan de Santé et s'était perdue en
+     phase 3 : sa place est ici, à côté des séances. On compare les
+     7 derniers jours à la moyenne des 4 dernières semaines (ratio
+     aigu sur chronique). Entre 80 et 130 %, on progresse sans
+     à-coup ; au-delà de 150 %, le risque de blessure grimpe ; sous
+     80 %, la forme redescend. Repère sportif, pas un avis médical.
+
+     La mesure : les calories actives de la montre quand on en a au
+     moins 14 jours sur 28, sinon les minutes des séances notées.
+     ============================================================ */
+  function charge() {
+    const auj = UI.day.today();
+    const jours = [];
+    for (let i = 27; i >= 0; i--) jours.push(UI.day.add(auj, -i));
+    const sante = global.Health ? Health.lastDays(28) : [];
+    const actifs = sante.filter((d) => Number(d.active) > 0);
+    let parJour, unite;
+    if (actifs.length >= 14) {
+      const m = {}; sante.forEach((d) => { m[d.day] = Number(d.active) || 0; });
+      parJour = jours.map((k) => m[k] || 0); unite = 'kcal actives';
+    } else {
+      const m = {}; seances().forEach((x) => { m[x.day] = (m[x.day] || 0) + (Number(x.minutes) || 0); });
+      parJour = jours.map((k) => m[k] || 0); unite = 'minutes de séance';
+      /* Trop peu d'historique : pas de ratio qui ne voudrait rien dire. */
+      const avant = jours.slice(0, 21).filter((k) => m[k] > 0).length;
+      if (avant < 3) return { vide: true, avant: avant };
+    }
+    const a7 = parJour.slice(-7).reduce((a, b) => a + b, 0);
+    const c = parJour.reduce((a, b) => a + b, 0) / 4;
+    if (!(c > 0)) return { vide: true, avant: 0 };
+    const r = a7 / c;
+    return { r: r, a7: a7, c: c, unite: unite };
+  }
+  function chargeBlock() {
+    const ch = charge();
+    if (ch.vide) {
+      return '<div class="section" style="padding-top:12px"><div class="panel charge vide">' +
+        '<b>Charge d\'entraînement</b><small>Note au moins 3 séances sur trois semaines : EVER comparera ta semaine à ton habitude.</small></div></div>';
+    }
+    const pct = Math.round(ch.r * 100);
+    const zone = ch.r > 1.5 ? 'haute' : ch.r > 1.3 ? 'monte' : ch.r < 0.8 ? 'basse' : 'ok';
+    const TXT = {
+      haute: ['Beaucoup plus que d\'habitude', 'Lève le pied deux jours : c\'est quand on en fait trop d\'un coup qu\'on se blesse.'],
+      monte: ['Un peu plus que d\'habitude', 'Ça monte vite : garde une journée calme cette semaine.'],
+      basse: ['Moins que d\'habitude', 'La forme redescend vite : remets une séance, même courte.'],
+      ok: ['Dans ta zone', 'Tu progresses sans à-coup. Rien à changer.']
+    };
+    /* La jauge va de 0 à 200 % ; la bande claire marque 80 à 130 %. */
+    const pos = Math.max(0, Math.min(100, pct / 2));
+    return '<div class="section" style="padding-top:12px"><div class="panel charge" data-zone="' + zone + '">' +
+      '<div class="row-between"><b>Charge d\'entraînement</b><span class="tabnum chpct">' + pct + ' %</span></div>' +
+      '<small class="chsous">' + UI.esc(TXT[zone][0]) + ' · 7 jours comparés à tes 4 dernières semaines</small>' +
+      '<div class="chjauge" role="img" aria-label="' + pct + ' % de ta semaine habituelle"><i class="zone"></i><b style="left:' + pos.toFixed(1) + '%"></b></div>' +
+      '<div class="chreperes"><span style="left:40%">80 %</span><span style="left:65%">130 %</span></div>' +
+      '<p class="chconseil">' + UI.esc(TXT[zone][1]) + '</p>' +
+      '<p class="chpied">Mesuré en ' + UI.esc(ch.unite) + '. Repère sportif, pas un avis médical.</p>' +
+    '</div></div>';
   }
 
   function jourBlock(j) {
@@ -1108,6 +1171,6 @@
       '</p>';
   }
 
-  global.Sport = { mount, duJour, semaine, carteDuCorps, seances, nouvelleSeance, choisirSport, _silhouette: silhouette };
+  global.Sport = { mount, duJour, semaine, charge, carteDuCorps, seances, nouvelleSeance, choisirSport, _silhouette: silhouette };
   App.register('sport', { mount: mount, unmount: unmount });
 })(window);

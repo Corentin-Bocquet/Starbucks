@@ -267,15 +267,19 @@
      ne donnait pas envie. Il devient une grande carte posee sous
      le carrousel, avec son illustration et sa promesse.
      ============================================================ */
+  /* Une seule carte par segment, toujours au même endroit (en bas
+     de la page), avec le même titre : « Inventer avec l'IA ». Le
+     sous-titre dit ce qu'elle fabrique dans ce segment. Le bouton
+     étincelle de la barre, qui faisait la même chose, est retiré. */
   const CREER = {
-    sb: ['Inventer une boisson', 'Dis ton envie, l\'IA compose la recette', 'tasse', ['#0E6E4B', '#31A876']],
-    ck: ['Inventer un cocktail', 'Avec ce que tu as sous la main',        'verre', ['#6B2A4E', '#AE4A80']],
-    mm: ['Inventer un plat',     'Trois idées, tu choisis',               'marmite', ['#8A4B1E', '#C98A4A']]
+    sb: ['Inventer avec l\'IA', 'Une boisson sur mesure, avec ton placard', 'tasse', ['#0E6E4B', '#31A876']],
+    ck: ['Inventer avec l\'IA', 'Un cocktail avec ce que tu as au bar',    'verre', ['#6B2A4E', '#AE4A80']],
+    mm: ['Inventer avec l\'IA', 'Trois idées de plat, tu choisis',          'marmite', ['#8A4B1E', '#C98A4A']]
   };
 
   function boutonCreer() {
     const c = CREER[S.tab] || CREER.mm;
-    return '<div class="section">' +
+    return '<div class="section creer-ia">' +
       '<button class="appel" data-creer style="--a1:' + c[3][0] + ';--a2:' + c[3][1] + '">' +
         (global.Art ? '<span class="ill">' + Anime.art(c[2], 56) + '</span>' : '') +
         '<span class="tx"><b>' + UI.esc(c[0]) + '</b><small>' + UI.esc(c[1]) + '</small></span>' +
@@ -307,10 +311,10 @@
   /* ---------- Rendu ---------- */
   function render() {
     const app = UI.$('#codexApp');
-    UI.$('#codexSizes').classList.toggle('hide', S.tab !== 'sb');
-    UI.$('#codexAll').classList.toggle('on', S.all);
-    UI.$('#codexQ').placeholder =
-      'Chercher';
+    /* Les tailles vivent dans la fiche, plus dans la barre. */
+    UI.$('#codexSizes').classList.add('hide');
+    const ph = { sb: 'Chercher une boisson', ck: 'Chercher un cocktail', mm: 'Chercher une recette' };
+    UI.$('#codexQ').placeholder = ph[S.tab] || 'Chercher';
 
     if (S.q) {
       const l = searchHits();
@@ -327,6 +331,7 @@
     if (S.all) {
       app.innerHTML = allView(); bindCards(app); bindCreer(app); bindMonBar(app); Imagerie.peupler(app);
       app.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { S.cat[S.tab] = b.dataset.c; render(); });
+      app.querySelectorAll('[data-retourwiz]').forEach((b) => b.onclick = () => { S.all = false; UI.haptic('light'); render(); hautDeListe(); });
       renderFoot(); return;
     }
 
@@ -335,7 +340,10 @@
       bindCards(app); bindRecettes(app); bindCreer(app); renderFoot();
       return;
     }
-    app.innerHTML = wizView() + (S.step === 0 ? plusFaits() : '');
+    /* La carte « Inventer avec l'IA » ferme la page à chaque étape
+       (le résultat l'a déjà dans son bloc). */
+    app.innerHTML = wizView() + (S.step === 0 ? plusFaits() : '') +
+      (S.step < WIZ[S.tab].length ? boutonCreer() : '');
     bindCards(app); bindWiz(); bindCreer(app); renderFoot();
     Imagerie.peupler(app);
   }
@@ -433,8 +441,10 @@
         '<p class="secdesc">' + UI.esc(CATOBJ[c].desc) + '</p>' +
         '<div class="rail">' + list.map(card).join('') + '</div></div>';
     }
-    return (S.tab === 'ck' ? '<div class="section" style="padding-top:16px">' + interMonBar() + '</div>' : '') +
-      '<div style="padding-top:16px"><div class="chips">' + chips + '</div></div>' + body +
+    return '<div class="section tout-tete"><button class="lienretour" data-retourwiz>' + Icon('back', 15) + 'Revenir à l\'assistant</button>' +
+        '<span class="muted">' + all.length + ' ' + (S.tab === 'ck' ? 'cocktails' : 'boissons') + '</span></div>' +
+      (S.tab === 'ck' ? '<div class="section" style="padding-top:8px">' + interMonBar() + '</div>' : '') +
+      '<div style="padding-top:12px"><div class="chips">' + chips + '</div></div>' + body +
       (!all.length ? UI.empty('glass', 'Rien de faisable avec ton bar', "Coupe « Avec ce que j'ai » pour voir tous les cocktails, ou complète ton stock.") : '') +
       boutonCreer();
   }
@@ -547,9 +557,19 @@
     });
   }
 
+  /* Changer de vue (assistant, liste complète) remonte sous la
+     barre : sinon on arrivait au milieu de la nouvelle liste. */
+  function hautDeListe() {
+    const bar = UI.$('#codexBar'), nav = UI.$('#sousnav');
+    if (!bar) return;
+    const haut = nav && !nav.hidden ? nav.getBoundingClientRect().bottom + 8 : 0;
+    const cible = bar.getBoundingClientRect().top + window.scrollY - haut;
+    if (window.scrollY > cible) window.scrollTo({ top: Math.max(0, cible) });
+  }
+
   function bindWiz() {
     const app = UI.$('#codexApp');
-    app.querySelectorAll('[data-toutvoir]').forEach((b) => b.onclick = () => { S.all = true; render(); });
+    app.querySelectorAll('[data-toutvoir]').forEach((b) => b.onclick = () => { S.all = true; render(); hautDeListe(); });
     app.querySelectorAll('[data-pletout]').forEach((b) => b.onclick = () => { S.pileTout = true; UI.haptic('light'); render(); });
     app.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => {
       S.pileTout = false;
@@ -909,32 +929,223 @@
 
   const TAILLE = { t: ['Tall', 355 / 473], g: ['Grande', 1], v: ['Venti', 591 / 473] };
 
+  /* ============================================================
+     Pour le journal d'Alimentation
+
+     « J'ai bu ça / J'ai mangé ça » consigne la fiche sans quitter
+     Manger. Il faut donc des calories pour chaque fiche :
+       - Café : les kcal de la fiche (Grande), ramenées à la taille
+         choisie, et la caféine selon le nombre de shots ;
+       - Bar : estimées dose par dose (un gin à 40 % pèse environ
+         22 kcal le centilitre, un sirop 28, un jus 4,5) ;
+       - Recettes : estimées ingrédient par ingrédient, divisées
+         par le nombre de parts.
+     Une estimation impossible ne devient jamais 0 kcal : la ligne
+     part au journal avec le badge « à estimer ».
+     ============================================================ */
+  const nombre = (q) => {
+    const m = /(\d+(?:[.,]\d+)?)(?:\s*(?:à|-)\s*(\d+(?:[.,]\d+)?))?/.exec(String(q || ''));
+    if (!m) return null;
+    const a = parseFloat(m[1].replace(',', '.')), b = m[2] ? parseFloat(m[2].replace(',', '.')) : null;
+    return b ? (a + b) / 2 : a;
+  };
+
+  /* kcal par centilitre, par clé du Bar. */
+  const KCAL_CL = {
+    'rhum-overproof': 35, 'bourbon': 24, 'rye': 24, 'cognac': 24, 'vin-rouge': 8.5, 'vermouth-rouge': 14, 'vermouth-sec': 11,
+    'campari': 24, 'aperol': 13, 'lillet': 12, 'amaro': 25, 'absinthe': 30, 'angostura': 0, 'prosecco': 8, 'champagne': 8,
+    'citron-vert': 2.5, 'citron-jaune': 2.5, 'creme-coco': 30, 'creme-liquide': 30, 'lait': 6.5, 'lait-concentre': 32,
+    'eau-gazeuse': 0, 'tonic': 3.5, 'cola': 4.2, 'ginger-beer': 4, 'limonade': 4, 'soda-pamplemousse': 4, 'espresso': 0.2,
+    'jus-tomate': 2, 'fleur-oranger': 0, 'puree-peche': 6, 'mangue': 6
+  };
+  const SPIRITUEUX = /^(gin|vodka|rhum-blanc|rhum-ambre|tequila|mezcal|whisky|cachaca|pisco)$/;
+  const PAR_NOM = [
+    [/eau gazeuse|eau petillante|glace|glacon|zeste|feuille|angostura|bitter|sel |pincee/, 0],
+    [/rhum|gin|vodka|tequila|mezcal|whisky|bourbon|cognac|cachaca|pisco|brandy/, 22],
+    [/liqueur|triple sec|cointreau|baileys|amaretto|kahlua|curacao|chartreuse|creme de/, 32],
+    [/sirop|grenadine|miel|agave|orgeat/, 28], [/vermouth|lillet|porto/, 13], [/campari|aperol|amaro/, 20],
+    [/champagne|prosecco|cremant|vin /, 8], [/creme|coco/, 30], [/lait/, 6.5], [/citron/, 2.5],
+    [/jus|puree|nectar/, 4.5], [/tonic|soda|limonade|cola|ginger/, 4]
+  ];
+  /* Une dose en centilitres : « 3 cl », « 45 ml », « 1 trait ». */
+  function enCl(q, k, nom) {
+    const t = Vis.norm(q || '');
+    const n = nombre(t);
+    if (/trait|goutte|dash/.test(t)) return 0.1 * (n || 1);
+    if (n != null && /\bcl\b/.test(t)) return n;
+    if (n != null && /\bml\b/.test(t)) return n / 10;
+    if (n != null && /c\.? ?a soupe|cuillere a soupe/.test(t)) return 1.5 * n;
+    if (n != null && /c\.? ?a cafe|cuillere a cafe/.test(t)) return 0.5 * n;
+    /* « Compléter » de soda ou de bulles : un allongement moyen. */
+    if (/complet|allonger|top|remplir/.test(t) && /tonic|soda|cola|ginger|limonade|gazeuse|prosecco|champagne/.test(Vis.norm((k || '') + ' ' + (nom || '')))) return 8;
+    return null;
+  }
+  function kcalCocktail(d) {
+    let tot = 0, lu = 0, caf = 0;
+    (d.ing || []).forEach((i) => {
+      if (i.opt) return;
+      const k = i.k, nom = Vis.norm(i.n || '');
+      if (k === 'blanc-oeuf') { tot += 17 * (nombre(i.q) || 1); lu++; return; }
+      if (k === 'oeuf') { tot += 75 * (nombre(i.q) || 1); lu++; return; }
+      const cl = enCl(i.q, k, i.n);
+      if (cl == null) return;
+      let par = k && KCAL_CL[k] != null ? KCAL_CL[k] : (k && SPIRITUEUX.test(k) ? 22 : null);
+      if (par == null && k && /^(liqueur|triple|creme-c|creme-m|chambord|amaretto|maraschino|sureau|chartreuse|blue)/.test(k)) par = 32;
+      if (par == null && k && /^(sirop|grenadine|sucre)/.test(k)) par = 28;
+      if (par == null && k && /^(jus|fruit)/.test(k)) par = 4.5;
+      if (par == null) { const r = PAR_NOM.find((x) => x[0].test(nom + ' ')); par = r ? r[1] : null; }
+      if (par == null) return;
+      tot += cl * par; lu++;
+      if (k === 'espresso' || /espresso|cafe/.test(nom)) caf += Math.round(cl / 3 * 75);
+    });
+    return { kcal: lu ? Math.round(tot) : null, caf: caf };
+  }
+
+  /* kcal pour 100 g, par mot du nom de l'ingrédient (sans accents). */
+  const KCAL100 = [
+    [/(^| )(sucre|cassonade|vergeoise)/, 400], [/(^| )(sel|poivre|levure|bicarbonate|gelatine|eau|vanille|cannelle|muscade|thym|laurier|persil|ail|herbes|epices?|bouquet|estragon|basilic|ciboulette|fleur d oranger)( |$)/, 0],
+    [/miel|sirop/, 320], [/beurre|margarine/, 745], [/huile/, 900], [/chocolat|nesquik|cacao/, 540], [/mascarpone/, 430],
+    [/creme/, 300], [/parmesan|gruyere|comte|emmental|cheddar|fromage|mozzarella|raclette|chevre|feta/, 370],
+    [/lait concentre/, 320], [/lait de coco/, 200], [/(^| )lait/, 55], [/oeuf/, 145], [/speculoos|biscuit|boudoir|cookie|galette/, 470],
+    [/cacahuete|amande|noisette|(^| )noix|pistache/, 600], [/farine|maizena|fecule|semoule|chapelure/, 360], [/(^| )pates?|feuilletee|brisee/, 380],
+    [/(^| )riz/, 350], [/pommes? de terre/, 80], [/lardon|bacon|chorizo|saucisse|lard/, 300], [/jambon/, 120],
+    [/boeuf|veau|porc|agneau|viande|canard|roti/, 200], [/poulet|dinde/, 150], [/poisson|saumon|thon|cabillaud/, 150],
+    [/(^| )mais/, 90], [/carotte|oignon|echalote|poireau|(^| )chou/, 38],
+    [/tomate|courgette|salade|champignon|poivron|aubergine|epinard|betterave|asperge|concombre|haricot|legume/, 25],
+    [/rhum|cognac|whisky|calvados|kirsch|liqueur|armagnac/, 230], [/(^| )vin|madere|marsala|porto|biere|cidre/, 80],
+    [/compote|confiture/, 200], [/yaourt/, 60], [/pomme|poire|banane|fruit|fraise|framboise|orange|citron|abricot/, 55]
+  ];
+  function grammes(q, nom) {
+    const t = Vis.norm(q || '');
+    let m = /\((\d+(?:[.,]\d+)?)\s*g\)/.exec(t);
+    if (m) return parseFloat(m[1].replace(',', '.'));
+    const n = nombre(t);
+    if (n == null) return null;
+    if (/\bkg\b/.test(t)) return n * 1000;
+    if (/\bg\b|gramme/.test(t)) return n;
+    if (/\bml\b/.test(t)) return n;
+    if (/\bcl\b/.test(t)) return n * 10;
+    if (/\b(l|litre)s?\b/.test(t)) return n * 1000;
+    if (/soupe/.test(t)) return n * 15;
+    if (/cafe/.test(t)) return n * 5;
+    if (/sachet/.test(t)) return n * 8;
+    if (/oeuf/.test(nom)) return n * 55;
+    return null;
+  }
+  function kcalRecette(d) {
+    let tot = 0, lu = 0;
+    (d.ing || []).forEach((i) => {
+      const part = String(i.n || '').split('·');
+      const nom = Vis.norm(part[part.length - 1]);
+      const r = KCAL100.find((x) => x[0].test(nom));
+      if (!r) return;
+      if (r[1] === 0) return;
+      const g = grammes(i.q, nom);
+      if (g == null) return;
+      tot += g * r[1] / 100; lu++;
+    });
+    const p = nombre(d.portions);
+    const parts = p && p > 0 ? p : (d.cat === 'mamie-sucre' ? 8 : 4);
+    /* « 4 crêpes », « 30 cookies » : la part est une crêpe, un cookie. */
+    const u = /crepe|cookie|part|piece|tranche|verrine/.exec(Vis.norm(d.portions || ''));
+    return { kcal: lu && tot > 0 ? Math.round(tot / parts) : null, parts: parts, unite: u ? u[0].replace('crepe', 'crêpe').replace('piece', 'pièce') : 'portion' };
+  }
+
+  /* La caféine d'une boisson du Café, à la taille choisie. Les
+     données sont pour un Grande ; un Tall a souvent un shot de
+     moins, un Venti chaud parfois un de plus. */
+  function cafSB(d, size) {
+    if (!d.caf) return 0;
+    const esp = (d.ing || []).find((i) => /espresso|shot/i.test((i.n || '') + ' ' + (i.g || '')));
+    const shots = (x) => nombre(String(x || '').replace(/[^\d,.\s]/g, ' '));
+    if (esp && shots(esp.g) && shots(esp[size])) return Math.round(d.caf * shots(esp[size]) / shots(esp.g));
+    return Math.round(d.caf * (TAILLE[size] || TAILLE.g)[1]);
+  }
+
+  /* L'entrée prête pour Food.quickAdd. */
+  function pourJournal(tab, id, opts) {
+    const o = opts || {};
+    const d = ALL(tab).find((x) => x.id === id);
+    if (!d) return null;
+    if (tab === 'sb') {
+      const size = o.size || S.size || 'g', f = TAILLE[size] || TAILLE.g;
+      return { nom: d.nom + ' · ' + f[0], kcal: d.kcal != null ? Math.round(d.kcal * f[1]) : null, caf: cafSB(d, size),
+        qty: 1, unit: 'boisson', src: 'codex', zeroOk: d.kcal === 0 || (d.kcal != null && d.kcal < 20) };
+    }
+    if (tab === 'ck') {
+      const e = kcalCocktail(d);
+      return { nom: d.nom, kcal: e.kcal, caf: e.caf || 0, qty: 1, unit: 'verre', src: 'codex', estime: true };
+    }
+    const e = kcalRecette(d), n = o.parts || 1;
+    return { nom: d.nom, kcal: e.kcal != null ? Math.round(e.kcal * n) : null, qty: n, unit: e.unite, src: 'codex', estime: true };
+  }
+
+  /* Le bloc « J'ai bu ça / J'ai mangé ça » de la fiche. */
+  function blocJournal(d) {
+    const e = pourJournal(S.tab, d.id, { size: S.size, parts: 1 });
+    const verbe = S.tab === 'mm' ? 'J\'ai mangé ça' : 'J\'ai bu ça';
+    const kc = e && e.kcal != null ? (e.estime ? 'env. ' : '') + UI.fmt.n(e.kcal) + ' kcal' : 'calories à estimer';
+    return '<div class="journalfiche" data-journal>' +
+      (S.tab === 'mm' ? '<div class="parts" role="group" aria-label="Portions">' +
+        [0.5, 1, 2].map((n) => '<button class="' + (n === 1 ? 'on' : '') + '" data-parts="' + n + '">' + (n === 0.5 ? '½' : n) + '</button>').join('') +
+        '<span>' + UI.esc(e.unit || 'portion') + '</span></div>' : '') +
+      '<button class="btn primary block" data-addfood>' + Icon('plus', 17) + '<span>' + verbe + '</span><small data-kc>' + UI.esc(kc) + '</small></button>' +
+    '</div>';
+  }
+
+  /* Le sélecteur de taille, dans la fiche Café. */
+  const tailles = () => '<div class="seg tailles" role="group" aria-label="Taille">' +
+    ['t', 'g', 'v'].map((k) => '<button class="' + (S.size === k ? 'on' : '') + '" data-taille="' + k + '">' + TAILLE[k][0] +
+      '<small>' + SIZENAME[k].split('· ')[1] + '</small></button>').join('') + '</div>';
+
   /* ---------- Fiche ---------- */
   function openIt(id) {
     const d = ALL(S.tab).find((x) => x.id === id);
     if (!d) return;
-    let body = S.tab === 'sb' ? sheetSB(d) : S.tab === 'ck' ? sheetCK(d) : sheetMM(d);
+    const tab = S.tab;
+    let body = tab === 'sb' ? sheetSB(d) : tab === 'ck' ? sheetCK(d) : sheetMM(d);
     if (estCreation(d)) body += '<div class="mbody" style="padding-top:0">' +
       '<button class="btn danger block" data-delcrea>' + Icon('trash', 16) + 'Supprimer ce que j\'ai créé</button></div>';
     UI.openSheet(body, {
       onMount: (s) => {
         /* Les vignettes du placard se remplissent en arriere-plan. */
         Imagerie.peupler(s);
+        let parts = 1;
+        const majKcal = () => {
+          const e = pourJournal(tab, d.id, { size: S.size, parts: parts });
+          const kc = s.querySelector('[data-kc]');
+          if (kc && e) kc.textContent = e.kcal != null ? (e.estime ? 'env. ' : '') + UI.fmt.n(e.kcal) + ' kcal' : 'calories à estimer';
+        };
+        /* Tall, Grande, Venti : la composition, les kcal et la
+           caféine suivent, sans quitter la fiche. */
+        s.querySelectorAll('[data-taille]').forEach((b) => b.onclick = () => {
+          S.size = b.dataset.taille; Store.set('codexSize', S.size); UI.haptic('select');
+          s.querySelectorAll('[data-taille]').forEach((x) => x.classList.toggle('on', x === b));
+          const c = s.querySelector('[data-compo]'); if (c) { c.innerHTML = compoSB(d); Imagerie.peupler(c); }
+          const n = s.querySelector('[data-nums]'); if (n) n.innerHTML = numsSB(d);
+          majKcal();
+        });
+        s.querySelectorAll('[data-parts]').forEach((b) => b.onclick = () => {
+          parts = +b.dataset.parts; UI.haptic('select');
+          s.querySelectorAll('[data-parts]').forEach((x) => x.classList.toggle('on', x === b));
+          majKcal();
+        });
+        /* Consigner sans changer d'écran : la fiche reste ouverte,
+           le bouton confirme, le toast propose d'aller voir. */
         const b = s.querySelector('[data-addfood]');
-        /* Les kcal de la fiche sont celles d'un Grande : on suit la
-           taille choisie (Tall 355 ml, Venti 591 ml, sur 473 ml). */
         if (b) b.onclick = () => {
-          const f = S.tab === 'sb' ? (TAILLE[S.size] || TAILLE.g) : null;
-          UI.closeSheet();
-          Food.quickAdd(f
-            ? { nom: d.nom + ' · ' + f[0], kcal: d.kcal ? Math.round(d.kcal * f[1]) : null }
-            : { nom: d.nom, kcal: d.kcal || null });
+          const e = pourJournal(tab, d.id, { size: S.size, parts: parts });
+          if (!e || !global.Food) return;
+          Food.quickAdd(e);
+          b.classList.add('fait');
+          b.innerHTML = Icon('check', 17) + '<span>Ajouté au journal</span>';
+          setTimeout(() => { if (b.isConnected) { b.classList.remove('fait'); b.innerHTML = Icon('plus', 17) + '<span>' + (tab === 'mm' ? 'J\'ai mangé ça' : 'J\'ai bu ça') + '</span><small data-kc></small>'; majKcal(); } }, 2600);
         };
         const del = s.querySelector('[data-delcrea]');
         if (del) del.onclick = () => supprimerCreation(d.id);
       }
     });
-    Store.log('codex-open', { id: id, tab: S.tab, nom: d.nom });
+    Store.log('codex-open', { id: id, tab: tab, nom: d.nom });
   }
 
   /* ============================================================
@@ -971,26 +1182,43 @@
 
   const mimg = (img, cover) => '<div class="mimg' + (cover ? ' cover' : '') + '"><img class="bg" src="' + img + '" alt=""><img src="' + img + '" alt=""></div>';
   const tagsOf = (d) => '<div class="mtags">' + d.tag.map((t, i) => '<span class="tg ' + (i % 2 ? 'b' : '') + '">' + UI.esc(t) + '</span>').join('') + '</div>';
+  /* Ce qui manque, et par quoi le remplacer. La table locale
+     (SUBSTITUTS) répond sans IA ; « tu en as » quand le
+     remplaçant est coché dans ton stock. */
   function stockLine(d) {
     const ms = missing(d, S.tab);
-    return ms.length
-      ? '<div class="warn"><b>Il te manque ' + ms.length + ' chose' + (ms.length > 1 ? 's' : '') + ' :</b> ' + UI.esc(ms.map((k) => STOCKNAME[S.tab][k] || k).join(', ')) + '.</div>'
-      : '<div class="warn good"><b>Tu as tout ce qu\'il faut.</b></div>';
+    if (!ms.length) return '<div class="warn good"><b>Tu as tout ce qu\'il faut.</b></div>';
+    const T = (typeof SUBSTITUTS !== 'undefined' && SUBSTITUTS[S.tab]) || {};
+    const lignes = ms.map((k) => {
+      const l = T[k] || [];
+      const dispo = l.find((x) => x.k && S.stock[S.tab].has(x.k));
+      const choix = dispo || l[0];
+      return '<li><b>' + UI.esc(STOCKNAME[S.tab][k] || k) + '</b>' +
+        (choix ? '<span class="par">' + Icon('next', 12) + UI.esc(choix.t) + (dispo ? ' <em>tu en as</em>' : '') + '</span>' : '') + '</li>';
+    }).join('');
+    return '<div class="warn manque"><b>Il te manque ' + ms.length + ' chose' + (ms.length > 1 ? 's' : '') + '</b>' +
+      '<ul class="substituts">' + lignes + '</ul></div>';
   }
 
+  const compoSB = (d) => '<h4>Composition <span class="sz">' + SIZENAME[S.size] + '</span></h4>' +
+    grilleIngredients(d.ing.map((i) => ligneIngredient(i.n, i[S.size], i.note, '', estCreation(d))).join(''), estCreation(d));
+  const numsSB = (d) => {
+    const f = TAILLE[S.size] || TAILLE.g;
+    return '<div class="num"><b>' + (d.kcal != null ? Math.round(d.kcal * f[1]) : '?') + '</b><span>kcal</span></div>' +
+      '<div class="num"><b>' + cafSB(d, S.size) + '</b><span>mg caféine</span></div>' +
+      '<div class="num"><b>' + (d.temp2 === 'mixe' ? 'Mixé' : d.temp2 === 'chaud' ? 'Chaud' : 'Glacé') + '</b><span>service</span></div>' +
+      '<div class="num"><b>' + d.ing.length + '</b><span>ingrédients</span></div>';
+  };
   function sheetSB(d) {
     const b = estCreation(d) ? 'Ma création' : BADGE[d.statut];
     return (estCreation(d) ? bandeauCreation(d, 'sb') : mimg(IMG[d.id])) + '<div class="mbody">' +
       '<div class="mcat">' + ((CATOBJ[d.cat] || {}).ico || '') + ' ' + UI.esc(CATNAME[d.cat] || '') + (b ? ' · ' + b : '') + '</div><h2>' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
-      '<div class="nums"><div class="num"><b>' + d.kcal + '</b><span>kcal (Grande)</span></div>' +
-      '<div class="num"><b>' + d.caf + '</b><span>mg caféine</span></div>' +
-      '<div class="num"><b>' + (d.temp2 === 'mixe' ? 'Mixé' : d.temp2 === 'chaud' ? 'Chaud' : 'Glacé') + '</b><span>service</span></div>' +
-      '<div class="num"><b>' + d.ing.length + '</b><span>ingrédients</span></div></div>' +
+      tailles() +
+      '<div class="nums" data-nums>' + numsSB(d) + '</div>' +
+      blocJournal(d) +
       stockLine(d) +
-      '<button class="btn soft block" data-addfood>' + Icon('plus', 17) + 'Consigner dans Alimentation</button>' +
-      '<div class="blk"><h4>Composition <span class="sz">' + SIZENAME[S.size] + '</span></h4>' +
-      grilleIngredients(d.ing.map((i) => ligneIngredient(i.n, i[S.size], i.note, '', estCreation(d))).join(''), estCreation(d)) + '</div>' +
+      '<div class="blk" data-compo>' + compoSB(d) + '</div>' +
       '<div class="blk"><h4>Ordre d\'assemblage</h4><ol class="steps">' + d.steps.map((s) => '<li>' + UI.esc(s) + '</li>').join('') + '</ol></div>' +
       '<div class="machbox"><h4>Sur la Eletta Explore</h4><p>' + UI.esc(d.eletta) + '</p></div>' +
       '<div class="tipbox"><h4>Le détail qui change tout</h4><p>' + UI.esc(d.astuce) + '</p></div></div>';
@@ -1004,6 +1232,7 @@
       '<div class="num"><b>' + UI.esc(d.tech) + '</b><span>façon de faire' + UI.hint(TECHS, 'Les gestes') + '</span></div>' +
       '<div class="num"><b>' + UI.esc(d.abv) + '</b><span>alcool</span></div>' +
       '<div class="num"><b>' + UI.esc(d.temps) + '</b><span>à préparer</span></div></div>' +
+      blocJournal(d) +
       stockLine(d) +
       '<div class="blk"><h4>Composition</h4>' +
       grilleIngredients(d.ing.map((i) => {
@@ -1014,15 +1243,24 @@
       '<div class="tipbox"><h4>Le détail qui change tout</h4><p>' + UI.esc(d.astuce) + '</p></div></div>';
   }
 
+  /* Les repères d'une recette, sans les cases vides : une recette
+     de famille n'a pas toujours sa durée ni son nombre de parts, et
+     trois tirets côte à côte ne disaient rien. */
+  function numsMM(d) {
+    const vide = (v) => !v || /^[\s\u2014\u2013-]*$/.test(String(v));
+    const l = [[d.temps, 'durée'], [d.portions, 'pour'], [d.four, 'four'], [d.serv === 'chaud' ? 'Chaud' : 'Froid', 'service']]
+      .filter((x) => !vide(x[0]));
+    /* Une case seule (« Chaud ») ne vaut pas un bloc entier. */
+    if (l.length < 2) return '';
+    return '<div class="nums n' + l.length + '">' + l.map((x) => '<div class="num"><b>' + UI.esc(x[0]) + '</b><span>' + x[1] + '</span></div>').join('') + '</div>';
+  }
   function sheetMM(d) {
     const img = IMG['mm-' + (d.img || 'crepes-bocuse')];
     return (estCreation(d) ? bandeauCreation(d, 'mm') : mimg(img, true)) + '<div class="mbody">' +
       '<div class="mcat">' + ((CATOBJ[d.cat] || {}).ico || '') + ' ' + UI.esc(CATNAME[d.cat] || '') + '</div><h2>' + d.emoji + ' ' + UI.esc(d.nom) + '</h2>' + tagsOf(d) +
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
-      '<div class="nums"><div class="num"><b>' + UI.esc(d.temps) + '</b><span>durée</span></div>' +
-      '<div class="num"><b>' + UI.esc(d.portions) + '</b><span>pour</span></div>' +
-      '<div class="num"><b>' + UI.esc(d.four) + '</b><span>four</span></div>' +
-      '<div class="num"><b>' + (d.serv === 'chaud' ? 'Chaud' : 'Froid') + '</b><span>service</span></div></div>' +
+      numsMM(d) +
+      blocJournal(d) +
       stockLine(d) +
       '<div class="blk"><h4>Ingrédients</h4>' +
       grilleIngredients(d.ing.map((i) => ligneIngredient(i.n, i.q, '', '', estCreation(d))).join(''), estCreation(d)) + '</div>' +
@@ -1034,31 +1272,56 @@
   }
 
   /* ---------- Tiroir de stock ---------- */
+  /* ============================================================
+     Ma cuisine / Mon bar
+
+     Le tiroir ne sert qu'à une chose : cocher ce qu'on a. En tête,
+     le compte de ce qui est faisable et l'ingrédient qui en
+     débloquerait le plus ; en pied, la liste de courses. L'export
+     et l'effacement sont partis dans Moi > Mes données (exposés par
+     Codex.donnees), ils n'avaient rien à faire à côté des cases.
+     ============================================================ */
+  /* L'ingrédient absent qui, ajouté seul, rend faisables le plus
+     de recettes de l'onglet. */
+  function meilleurAchat(t) {
+    const all = ALL(t);
+    const gain = {};
+    all.forEach((d) => {
+      const ms = missing(d, t);
+      if (ms.length === 1) gain[ms[0]] = (gain[ms[0]] || 0) + 1;
+    });
+    const k = Object.keys(gain).sort((a, b) => gain[b] - gain[a])[0];
+    return k ? { k: k, n: gain[k], nom: STOCKNAME[t][k] || k } : null;
+  }
+
   function renderDrawer() {
     const t = S.tab, def = STOCKDEF[t];
     const fams = Array.from(new Set(def.map((b) => b.fam)));
     const all = ALL(t), ok = all.filter((d) => doable(d, t)).length;
+    const best = meilleurAchat(t);
+    const quoi = t === 'ck' ? 'cocktails' : t === 'sb' ? 'boissons' : 'recettes';
+    const courses = shopping().length;
+    UI.$('#drawer').setAttribute('role', 'dialog');
+    UI.$('#drawer').setAttribute('aria-label', NOMSTOCK[t]);
     UI.$('#drawer').innerHTML =
-      '<div class="dhead"><h3>' + UI.esc(STOCKTITLE[t]) + '</h3><button class="tbtn" data-close>' + Icon('close', 16) + '</button></div>' +
-      '<p class="dsub">Tout est coché par défaut. Décoche ce que tu n\'as pas : les propositions s\'ajustent aussitôt.</p>' +
-      '<div class="dcount"><b>' + ok + ' sur ' + all.length + '</b><span>réalisables avec ce que tu as coché</span></div>' +
+      '<div class="dhead"><h3>' + UI.esc(NOMSTOCK[t]) + '</h3><button class="tbtn" data-close aria-label="Fermer">' + Icon('close', 16) + '</button></div>' +
+      '<p class="dsub">Décoche ce que tu n\'as pas : les propositions suivent.</p>' +
+      '<div class="dcount"><b>' + ok + ' sur ' + all.length + '</b><span>' + quoi + ' faisables avec ce que tu as</span></div>' +
+      (best ? '<button class="dbest" data-best="' + UI.attr(best.k) + '">' +
+          '<span class="tx"><small>Le meilleur achat</small><b>' + UI.esc(best.nom) + '</b>' +
+          '<span>débloque ' + best.n + ' ' + (best.n > 1 ? quoi : quoi.replace(/s$/, '')) + ' de plus</span></span>' +
+          '<span class="dplus">' + Icon('plus', 16) + '</span></button>' : '') +
       '<div class="dact"><button data-sall="1">Tout cocher</button><button data-sall="0">Tout décocher</button></div>' +
       fams.map((f) => '<div class="dfam"><h5>' + UI.esc(f) + '</h5>' +
         def.filter((b) => b.fam === f).map((b) => {
           const n = all.filter((d) => besoins(d).indexOf(b.k) >= 0).length;
           const vis = Vis.trouve(b.k, 'ingredient') || Vis.trouve(b.n, 'ingredient');
-          return '<div class="dline ' + (S.stock[t].has(b.k) ? 'on' : '') + '" data-b="' + UI.attr(b.k) + '"><div class="dbox">' + Icon('check', 13) + '</div>' +
-            (vis ? Vis.html(vis, { classe: 'dvis' }) : '') + '<span>' + UI.esc(b.n) + '</span><i>' + n + '</i></div>';
+          const on = S.stock[t].has(b.k);
+          return '<button class="dline ' + (on ? 'on' : '') + '" data-b="' + UI.attr(b.k) + '" role="checkbox" aria-checked="' + on + '"><b class="dbox" aria-hidden="true">' + Icon('check', 13) + '</b>' +
+            (vis ? Vis.html(vis, { classe: 'dvis' }) : '') + '<span>' + UI.esc(b.n) + '</span><i aria-label="' + n + ' recettes">' + n + '</i></button>';
         }).join('') + '</div>').join('') +
-      '<div class="dsec"><h5>Mes données du Codex</h5>' +
-      '<p>Stockées sur cet appareil, et sur ton compte si tu es connecté.</p>' +
-      '<textarea class="exp" id="codexExp" readonly>' + UI.esc(exportText()) + '</textarea>' +
-      '<button class="dbtn" data-copy>Copier</button>' +
-      '<button class="dbtn sec" data-dl="json">Télécharger en JSON</button>' +
-      '<button class="dbtn sec" data-dl="txt">Télécharger la liste de courses</button></div>' +
-      '<div class="dsec"><h5>Effacer</h5><p>Suppression définitive sur cet appareil.</p>' +
-      '<button class="dbtn dan" data-wipe="fav">Effacer mes favoris (' + S.fav.size + ')</button>' +
-      '<button class="dbtn dan" data-wipe="stock">Réinitialiser ' + UI.esc(STOCKTITLE[t].toLowerCase()) + '</button></div>';
+      '<button class="dbtn dcourses" data-courses>' + Icon('list', 16) + 'Liste de courses' +
+        (courses ? ' <i>' + courses + '</i>' : '') + '</button>';
 
     const dr = UI.$('#drawer');
     dr.querySelector('[data-close]').onclick = closeDrawer;
@@ -1067,19 +1330,32 @@
       S.stock[t].has(k) ? S.stock[t].delete(k) : S.stock[t].add(k);
       saveStock(t); renderDrawer(); render(); UI.haptic('tick');
     });
+    const bb = dr.querySelector('[data-best]');
+    if (bb) bb.onclick = () => {
+      S.stock[t].add(bb.dataset.best); saveStock(t); renderDrawer(); render();
+      UI.haptic('success'); UI.toast(best.nom + ' coché');
+    };
     dr.querySelectorAll('[data-sall]').forEach((b) => b.onclick = () => {
       STOCKDEF[t].forEach((x) => b.dataset.sall === '1' ? S.stock[t].add(x.k) : S.stock[t].delete(x.k));
       saveStock(t); renderDrawer(); render();
     });
-    dr.querySelector('[data-copy]').onclick = () => UI.copy(exportText());
-    dr.querySelectorAll('[data-dl]').forEach((b) => b.onclick = () => dlExp(b.dataset.dl));
-    dr.querySelectorAll('[data-wipe]').forEach((b) => b.onclick = async () => {
-      const what = b.dataset.wipe;
-      if (!await UI.confirmSheet('Confirmer la suppression', 'Cette action est définitive sur cet appareil.', true)) return;
-      if (what === 'fav') { S.fav.clear(); saveFav(); }
-      if (what === 'stock') { S.stock[t] = new Set(allKeys(t)); saveStock(t); }
-      renderDrawer(); render(); UI.toast('Effacé');
-    });
+    dr.querySelector('[data-courses]').onclick = () => { closeDrawer(); ouvrirCourses(); };
+  }
+
+  /* La liste de courses : ce qui manque pour faire tes favoris. */
+  function ouvrirCourses() {
+    const l = shopping();
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px">Liste de courses</h2>' +
+      '<p class="mdesc">' + (l.length ? 'Ce qui manque pour refaire tes favoris.' : 'Rien ne manque pour tes favoris. Ajoute un cœur sur une fiche pour qu\'elle compte ici.') + '</p>' +
+      (l.length ? '<div class="list" style="margin-top:12px">' + l.map((x) =>
+        '<div class="rowitem"><span class="ic">' + Icon('bag', 16) + '</span><span class="tx"><b>' + UI.esc(x) + '</b></span></div>').join('') + '</div>' +
+        '<div class="btnrow" style="margin-top:14px"><button class="btn grow" data-copier>' + Icon('copy', 16) + 'Copier</button>' +
+        '<button class="btn grow" data-dl>' + Icon('download', 16) + 'Télécharger</button></div>' : '') +
+      '</div>', { onMount: (sh) => {
+        const c = sh.querySelector('[data-copier]'); if (c) c.onclick = () => UI.copy('Liste de courses\n' + l.map((x) => '- ' + x).join('\n'));
+        const d = sh.querySelector('[data-dl]'); if (d) d.onclick = () => dlExp('txt');
+      } });
   }
 
   function favNames() {
@@ -1134,10 +1410,17 @@
   /* ---------- Cycle de vie ---------- */
   function init() {
     loadState();
-    UI.$('#codexAll').onclick = () => { S.all = !S.all; S.q = ''; UI.$('#codexQ').value = ''; render(); };
-    UI.$('#codexStockBtn').onclick = openDrawer;
-    const bCreer = UI.$('#codexCreate');
-    if (bCreer) bCreer.onclick = () => { UI.haptic('light'); createFlow(); };
+    /* La barre ne garde que la recherche et « Ma cuisine / Mon bar ».
+       Créer (étincelle) et Voir tout (liste) faisaient doublon avec
+       la carte « Inventer avec l'IA » et le lien « Tout voir » : on
+       les retire du parcours sans toucher au HTML. */
+    ['#codexAll', '#codexCreate'].forEach((sel) => {
+      const b = UI.$(sel);
+      if (b) { b.hidden = true; b.setAttribute('aria-hidden', 'true'); b.tabIndex = -1; }
+    });
+    const bStock = UI.$('#codexStockBtn');
+    bStock.classList.add('avecnom');
+    bStock.onclick = openDrawer;
     UI.$('#dov').onclick = closeDrawer;
     UI.$('#codexQ').oninput = UI.debounce((e) => { S.q = e.target.value.trim(); render(); }, 140);
     UI.$$('#codexSizes button').forEach((b) => b.onclick = () => {
@@ -1148,8 +1431,20 @@
     UI.$$('#codexSizes button').forEach((b) => b.classList.toggle('on', b.dataset.s === S.size));
   }
 
+  /* Le bouton du stock porte son nom : une icône de sac seule ne
+     disait pas qu'on y coche ce qu'on a. */
+  const NOMSTOCK = { sb: 'Ma cuisine', ck: 'Mon bar', mm: 'Ma cuisine' };
+  function nommerStock() {
+    const b = UI.$('#codexStockBtn');
+    if (!b) return;
+    b.innerHTML = Icon(S.tab === 'ck' ? 'glass' : 'pot', 17) + '<span>' + NOMSTOCK[S.tab] + '</span>';
+    b.title = NOMSTOCK[S.tab];
+    b.setAttribute('aria-label', NOMSTOCK[S.tab] + ' : ce que j\'ai sous la main');
+  }
+
   function show(tab) {
     S.tab = tab; S.q = ''; S.step = 0; S.all = false; S.pileTout = false;
+    nommerStock();
     const q = UI.$('#codexQ'); if (q) q.value = '';
     renderHero(); render();
   }
@@ -1163,5 +1458,15 @@
     }).filter(Boolean);
   }
 
-  global.Codex = { init, show, favorites, openDrawer, createFlow, creations, state: S };
+  /* Pour Moi > Mes données : l'export et l'effacement du Codex,
+     sortis du tiroir. */
+  const donnees = {
+    texte: exportText,
+    telecharger: dlExp,
+    effacerFavoris: () => { S.fav.clear(); saveFav(); render(); },
+    reinitialiserStock: (t) => { (t ? [t] : ['sb', 'ck', 'mm']).forEach((x) => { S.stock[x] = new Set(allKeys(x)); saveStock(x); }); render(); },
+    nbFavoris: () => S.fav.size
+  };
+
+  global.Codex = { init, show, favorites, openDrawer, createFlow, creations, state: S, donnees, pourJournal, courses: ouvrirCourses };
 })(window);

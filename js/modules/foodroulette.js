@@ -42,13 +42,15 @@
             ' idée' + (list.length > 1 ? 's' : '') +
             (p.cat === 'all' ? '' : ' en ' + UI.esc(cat.nom.toLowerCase())) +
             (p.favOnly ? ' · favoris' : '') + '</small></div>' +
-          '<button class="rondgris" data-act="manage" aria-label="Gérer la liste">' + Icon('settings', 18) + '</button>' +
+          '<button class="rondgris" data-act="manage" aria-label="Gérer ma liste et les listes partagées">' + Icon('settings', 18) + '</button>' +
         '</div>' +
       '</div>' +
 
       /* Les familles sont un filtre : des puces, pas des images. */
       '<div class="section" style="padding-top:4px">' +
-        '<div class="chips">' + SEED.FOOD_CATS.map((c) =>
+        '<div class="chips">' +
+          '<button class="chip' + (p.favOnly ? ' on' : '') + '" data-act="favoris" aria-pressed="' + p.favOnly + '">' + Icon('star', 14) + 'Favoris</button>' +
+          SEED.FOOD_CATS.map((c) =>
           '<button class="chip' + (p.cat === c.id ? ' on' : '') + '" data-cat="' + c.id + '">' + UI.esc(c.nom) + '</button>').join('') + '</div>' +
       '</div>' +
 
@@ -56,11 +58,10 @@
         { act: 'roue',     nom: 'Tourner',   sub: 'Le hasard choisit',  ph: 'roue' },
         { act: 'ai',       nom: 'Choisis pour moi', sub: 'Selon mes macros', ph: 'baguette-magique' },
         { act: 'three',    nom: 'Trois idées', sub: 'Puis la roue',     ph: 'trois-idees' },
-        { act: 'add',      nom: 'Ajouter',   sub: 'Un aliment de plus', ph: 'ajouter' },
-        { act: 'share',    nom: 'Listes',    sub: 'Couple, famille',    ph: 'listes' },
-        { act: 'favoris',  nom: p.favOnly ? 'Favoris' : 'Tout',
-          sub: p.favOnly ? 'Filtré' : 'Sans filtre', ph: 'favoris' }
+        { act: 'add',      nom: 'Ajouter',   sub: 'Un aliment de plus', ph: 'ajouter' }
       ], { serre: true }) +
+      /* Le filtre Favoris est passé dans les puces, et les listes
+         partagées dans la roue dentée : quatre portes, pas six. */
       '</div>';
 
     bind();
@@ -129,7 +130,7 @@
       '<h3>' + UI.esc(f.nom) + '</h3>' +
       (f.note ? '<div class="rwhy">' + UI.esc(f.note) + '</div>' : '') +
       '<div class="ract">' +
-        '<button class="btn sm primary" data-log>' + Icon('plus', 15) + 'Consigner</button>' +
+        '<button class="btn sm primary" data-log>' + Icon('plus', 15) + 'J\'ai mangé ça</button>' +
         '<button class="btn sm" data-fav><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (isFav ? 'Retirer' : 'Favori') + '</button>' +
         '<button class="btn sm ghost" data-like="0">Pas envie</button>' +
       '</div></div></div>';
@@ -145,33 +146,32 @@
     box.querySelector('[data-like]').onclick = () => { Reco.learn(f, false); UI.toast('On evitera'); };
   }
 
-  /* Consigner : quantité simple, estimation IA des macros si absente. */
+  /* « J'ai mangé ça » : une quantité, puis la table d'aliments
+     (sans réseau), l'IA si elle est là, et sinon la ligne part au
+     journal avec le badge « à estimer ». Jamais 0 kcal en silence,
+     et on reste dans Délices. */
   async function logIt(f) {
     const res = await UI.promptSheet(f.nom, [
       { name: 'qty', label: 'Quantité', type: 'number', inputmode: 'decimal', value: 1 },
       { name: 'unit', label: 'Unité', type: 'select', value: 'portion', options: [
         { v: 'portion', n: 'portion' }, { v: 'g', n: 'grammes' }, { v: 'ml', n: 'millilitres' }, { v: 'pièce', n: 'pièce' } ] },
       { name: 'slot', label: 'Moment', type: 'select', value: guess(), options: Food.SLOTS.map((s) => ({ v: s.id, n: s.nom })) }
-    ], 'Consigner');
+    ], 'Ajouter au journal');
     if (!res) return;
+    const qty = Number(res.qty) || 1;
 
-    let macros = { kcal: 0 };
-    if (AI.available()) {
+    let m = Food.depuisTable ? Food.depuisTable(f.nom, qty, res.unit) : null, src = 'table';
+    if (!(m && m.kcal > 0) && AI.available()) {
       try {
-        UI.toast('Estimation…');
-        macros = await AI.json(
-          'Valeurs nutritionnelles réalistes pour : ' + f.nom + ', quantité ' + res.qty + ' ' + res.unit + '. Base de données francaise.',
+        const e = await AI.json(
+          'Valeurs nutritionnelles réalistes pour : ' + f.nom + ', quantité ' + qty + ' ' + res.unit + '. Base de données française.',
           AI.T.obj({ kcal: AI.T.num(''), proteines: AI.T.num(''), glucides: AI.T.num(''), lipides: AI.T.num(''), fibres: AI.T.num(''), sucres: AI.T.num(''), sodium: AI.T.num('') }),
           { ttl: 30 * 86400e3 });
-      } catch (e) {}
+        if (e && e.kcal > 0) { m = { kcal: e.kcal, prot: e.proteines, carb: e.glucides, fat: e.lipides, fiber: e.fibres, sugar: e.sucres, sodium: e.sodium }; src = 'ai'; }
+      } catch (e) { m = null; }
     }
-    Food.addEntry({
-      nom: f.nom, qty: Number(res.qty) || 1, unit: res.unit,
-      kcal: macros.kcal || 0, prot: macros.proteines || 0, carb: macros.glucides || 0, fat: macros.lipides || 0,
-      fiber: macros.fibres || 0, sugar: macros.sucres || 0, sodium: macros.sodium || 0,
-      src: macros.kcal ? 'ai' : 'manual'
-    }, res.slot);
-    UI.toast('Consigné dans Alimentation');
+    Food.quickAdd(Object.assign({ nom: f.nom, qty: qty, unit: res.unit, slot: res.slot, src: m ? src : 'manual', estime: !!m },
+      m || { kcal: null }));
   }
   const guess = () => { const h = new Date().getHours(); return h < 11 ? 'matin' : h < 15 ? 'midi' : h < 18 ? 'collation' : 'soir'; };
 
@@ -273,7 +273,8 @@
         '<div class="rowitem aliligne" data-ed="' + UI.attr(f.id) + '">' + visuel(f, 'lic') +
         '<span class="tx"><b>' + UI.esc(f.nom) + '</b><small>' + UI.esc(catNom(f.cat)) + '</small></span>' +
         '<button class="rt" data-rm="' + UI.attr(f.id) + '" aria-label="Retirer">' + Icon('trash', 16) + '</button></div>').join('') + '</div>' +
-      '<button class="btn primary block lg" style="margin-top:14px" data-add>' + Icon('plus', 17) + 'Ajouter un aliment</button></div>', {
+      '<button class="btn primary block lg" style="margin-top:14px" data-add>' + Icon('plus', 17) + 'Ajouter un aliment</button>' +
+      '<button class="btn block" style="margin-top:8px" data-listes>' + Icon('users', 17) + 'Listes partagées (couple, famille)</button></div>', {
       onMount: (s) => {
         Photos.hydrate(s);
         s.querySelectorAll('[data-rm]').forEach((b) => b.onclick = (e) => {
@@ -282,6 +283,7 @@
         });
         s.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => addFood(Store.find('foods', b.dataset.ed)));
         s.querySelector('[data-add]').onclick = () => addFood();
+        s.querySelector('[data-listes]').onclick = () => { UI.closeSheet(); setTimeout(() => Lists.open('foods'), 200); };
       }
     });
   }
