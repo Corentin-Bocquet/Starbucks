@@ -517,8 +517,6 @@ html[data-theme="light"] .wiz .track .opt.sel { outline-color: var(--accent); }
 /* Le cœur et les étoiles, centrés au pixel. */
 .card .fav, .rcarte .coeur { display: grid; place-items: center; padding: 0; line-height: 0; }
 .card .fav svg, .rcarte .coeur svg { display: block; margin: 0; transform: translateY(.5px); }
-#codexCreate { display: grid; place-items: center; padding: 0; }
-#codexCreate svg { display: block; margin: 0 auto; }
 .appel .go { display: grid; place-items: center; }
 .appel .go svg { display: block; }
 

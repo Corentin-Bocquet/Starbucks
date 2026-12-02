@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Retour sonore et haptique
+   EVER : Retour sonore et haptique
 
    Repris de WALLET, où le principe est juste : sur iOS, un <audio>
    par clic sature et introduit un retard audible. On décode chaque

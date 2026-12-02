@@ -43,15 +43,15 @@
   let detacheLignes = null;
   let actif = false;
 
+  /* Retirer un repas : tout de suite, avec 5 s pour Annuler. */
   function retirerRepas(id) {
     const m = Store.find('meals', id);
     if (!m) return;
-    Store.del('meals', id);
-    /* Le repas retiré faisait partie de l'analyse : elle est fausse. */
-    Store.set('analysis.' + m.day, null);
-    UI.haptic('warning');
-    render();
-    UI.toast(m.nom + ' retiré');
+    /* Le repas retiré faisait partie de l'analyse : elle est fausse,
+       à l'aller comme au retour. */
+    const refaire = () => { Store.set('analysis.' + m.day, null); if (actif && root) render(); };
+    UI.supprimer('meals', id, { message: m.nom + ' retiré', rendu: refaire });
+    refaire();
   }
 
   function dupliquerRepas(id) {
@@ -660,7 +660,8 @@
     }, item.caf ? { caf: Math.round(item.caf) } : {},
        inconnu ? { aEstimer: true } : {},
        item.estime ? { estime: true } : {},
-       item.photoUrl ? { photoUrl: item.photoUrl } : {}, item.image ? { image: item.image } : {}));
+       item.photoUrl ? { photoUrl: item.photoUrl } : {}, item.image ? { image: item.image } : {},
+       item.codex ? { codex: item.codex } : {}));
     Store.log('meal', { id: m.id, nom: m.nom, kcal: m.kcal });
     if (global.Game) Game.award('repas', 10);
     Store.set('analysis.' + day, null);
@@ -831,10 +832,7 @@
           Store.set('analysis.' + viewDay, null);
           UI.closeSheet(); UI.haptic('success'); UI.toast('Modifié'); render();
         };
-        sh.querySelector('[data-del]').onclick = () => {
-          Store.del('meals', id); UI.closeSheet();
-          Store.set('analysis.' + viewDay, null); render(); UI.toast('Supprimé');
-        };
+        sh.querySelector('[data-del]').onclick = () => { UI.closeSheet(); retirerRepas(id); };
         sh.querySelector('[data-dup]').onclick = () => { UI.closeSheet(); addEntry(m, m.slot); };
         const est = sh.querySelector('[data-estimer]');
         if (est) est.onclick = async () => {
@@ -1153,7 +1151,7 @@
   /* ---------- Saisie manuelle ---------- */
   async function manualFlow(prefill, slot) {
     const res = await UI.promptSheet('Ajouter un aliment', [
-      { name: 'nom', label: 'Nom', value: prefill || '', placeholder: 'Poulet roti' },
+      { name: 'nom', label: 'Nom', value: prefill || '', placeholder: 'Poulet rôti' },
       { name: 'qty', label: 'Quantité (g ou ml)', type: 'number', inputmode: 'decimal', value: 100 },
       { name: 'kcal', label: 'Calories', type: 'number', inputmode: 'numeric', value: '' },
       { name: 'prot', label: 'Protéines (g)', type: 'number', inputmode: 'decimal', value: '' },

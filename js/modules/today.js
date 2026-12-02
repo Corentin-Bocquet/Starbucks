@@ -94,7 +94,7 @@
   const GESTES = [
     { id: 'repas',  icon: 'plate',  nom: 'Repas',    aria: 'Ajouter un repas' },
     { id: 'eau',    icon: 'water',  nom: '+250 ml',  aria: 'Ajouter 250 ml d\'eau' },
-    { id: 'cafe',   icon: 'coffee', nom: 'Mon café', aria: 'Ouvrir le café' },
+    { id: 'cafe',   icon: 'coffee', nom: 'Mon café', aria: 'Noter mon café habituel' },
     { id: 'humeur', icon: 'pulse',  nom: 'Humeur',   aria: 'Noter mon humeur et ma journée' }
   ];
   function gestes() {
@@ -346,13 +346,32 @@
       '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
   }
 
+  /* « Mon café » : le café habituel (le dernier noté depuis le Café,
+     sinon le favori) se consigne d'un toucher, avec Annuler. Sans
+     café connu, le geste ouvre le Café pour en choisir un. */
+  function monCafe() {
+    const h = global.Codex && Codex.cafeHabituel ? Codex.cafeHabituel() : null;
+    const e = h && Codex.pourJournal ? Codex.pourJournal('sb', h.id, { size: h.size }) : null;
+    if (!e || !global.Food || !Food.quickAdd) { UI.haptic('light'); App.go('#/manger/cafe'); return; }
+    const m = Food.quickAdd(e);
+    UI.haptic('success');
+    if (m && m.id) {
+      UI.annuler(e.nom + ' noté', () => {
+        Store.del('meals', m.id);
+        Store.set('analysis.' + m.day, null);
+        if (root && root.isConnected) render();
+      }, { label: 'Annuler' });
+    }
+    if (root && root.isConnected) render();
+  }
+
   function bind() {
     root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { UI.haptic('light'); App.go(b.dataset.go); });
     root.querySelectorAll('[data-geste]').forEach((b) => b.onclick = () => {
       const g = b.dataset.geste;
       if (g === 'repas') { UI.haptic('light'); feuilleRepas(); }
       else if (g === 'eau') boireEau(b);
-      else if (g === 'cafe') { UI.haptic('light'); App.go('#/manger/cafe'); }
+      else if (g === 'cafe') monCafe();
       else if (g === 'humeur') { UI.haptic('light'); feuilleHumeur(); }
     });
     root.querySelectorAll('[data-tenue]').forEach((b) => b.onclick = (ev) => {

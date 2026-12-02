@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Animations
+   EVER : Animations
 
    Une application qui ne bouge jamais donne l'impression de ne pas
    repondre. Une qui bouge tout le temps fatigue en trois minutes.

@@ -236,7 +236,7 @@
       (estCreation(d) ? vignetteCreation(d, 'mm') : '<div class="ph"><img loading="lazy" src="' + IMG['mm-' + (d.img || 'crepes-bocuse')] + '" alt=""></div>') +
       '<div class="bd"><h3>' + d.emoji + ' ' + UI.esc(d.nom) + '</h3>' +
       '<div class="tags">' + d.tag.slice(0, 2).map((t, i) => '<span class="tg ' + (i ? 'b' : '') + '">' + UI.esc(t) + '</span>').join('') + '</div>' +
-      '<div class="meta"><span><b>' + UI.esc(d.temps) + '</b></span><span><b>' + d.ing.length + '</b> ingr.</span></div></div></div>';
+      '<div class="meta">' + (d.temps ? '<span><b>' + UI.esc(d.temps) + '</b></span>' : '') + '<span><b>' + d.ing.length + '</b> ingr.</span></div></div></div>';
   }
 
   function bindCards(el) {
@@ -311,8 +311,6 @@
   /* ---------- Rendu ---------- */
   function render() {
     const app = UI.$('#codexApp');
-    /* Les tailles vivent dans la fiche, plus dans la barre. */
-    UI.$('#codexSizes').classList.add('hide');
     const ph = { sb: 'Chercher une boisson', ck: 'Chercher un cocktail', mm: 'Chercher une recette' };
     UI.$('#codexQ').placeholder = ph[S.tab] || 'Chercher';
 
@@ -1070,14 +1068,15 @@
     if (tab === 'sb') {
       const size = o.size || S.size || 'g', f = TAILLE[size] || TAILLE.g;
       return { nom: d.nom + ' · ' + f[0], kcal: d.kcal != null ? Math.round(d.kcal * f[1]) : null, caf: cafSB(d, size),
-        qty: 1, unit: 'boisson', src: 'codex', zeroOk: d.kcal === 0 || (d.kcal != null && d.kcal < 20) };
+        qty: 1, unit: 'boisson', src: 'codex', zeroOk: d.kcal === 0 || (d.kcal != null && d.kcal < 20),
+        codex: { tab: 'sb', id: d.id, size: size } };
     }
     if (tab === 'ck') {
       const e = kcalCocktail(d);
-      return { nom: d.nom, kcal: e.kcal, caf: e.caf || 0, qty: 1, unit: 'verre', src: 'codex', estime: true };
+      return { nom: d.nom, kcal: e.kcal, caf: e.caf || 0, qty: 1, unit: 'verre', src: 'codex', estime: true, codex: { tab: 'ck', id: d.id } };
     }
     const e = kcalRecette(d), n = o.parts || 1;
-    return { nom: d.nom, kcal: e.kcal != null ? Math.round(e.kcal * n) : null, qty: n, unit: e.unite, src: 'codex', estime: true };
+    return { nom: d.nom, kcal: e.kcal != null ? Math.round(e.kcal * n) : null, qty: n, unit: e.unite, src: 'codex', estime: true, codex: { tab: 'mm', id: d.id } };
   }
 
   /* Le bloc « J'ai bu ça / J'ai mangé ça » de la fiche. */
@@ -1411,24 +1410,13 @@
   function init() {
     loadState();
     /* La barre ne garde que la recherche et « Ma cuisine / Mon bar ».
-       Créer (étincelle) et Voir tout (liste) faisaient doublon avec
-       la carte « Inventer avec l'IA » et le lien « Tout voir » : on
-       les retire du parcours sans toucher au HTML. */
-    ['#codexAll', '#codexCreate'].forEach((sel) => {
-      const b = UI.$(sel);
-      if (b) { b.hidden = true; b.setAttribute('aria-hidden', 'true'); b.tabIndex = -1; }
-    });
+       Créer et Voir tout vivent dans la page (la carte « Inventer
+       avec l'IA » et le lien « Tout voir »), les tailles dans la fiche. */
     const bStock = UI.$('#codexStockBtn');
     bStock.classList.add('avecnom');
     bStock.onclick = openDrawer;
     UI.$('#dov').onclick = closeDrawer;
     UI.$('#codexQ').oninput = UI.debounce((e) => { S.q = e.target.value.trim(); render(); }, 140);
-    UI.$$('#codexSizes button').forEach((b) => b.onclick = () => {
-      S.size = b.dataset.s; Store.set('codexSize', S.size);
-      UI.$$('#codexSizes button').forEach((x) => x.classList.toggle('on', x === b));
-      render();
-    });
-    UI.$$('#codexSizes button').forEach((b) => b.classList.toggle('on', b.dataset.s === S.size));
   }
 
   /* Le bouton du stock porte son nom : une icône de sac seule ne
@@ -1468,5 +1456,26 @@
     nbFavoris: () => S.fav.size
   };
 
-  global.Codex = { init, show, favorites, openDrawer, createFlow, creations, state: S, donnees, pourJournal, courses: ouvrirCourses };
+  /* Ouvrir une fiche depuis ailleurs (la recherche globale) : l'onglet
+     d'abord s'il change, puis la fiche. */
+  function ouvrir(id, tab) {
+    if (tab && tab !== S.tab && STOCKDEF[tab]) show(tab);
+    openIt(id);
+  }
+
+  /* Le café habituel : le dernier consigné depuis le Café, sinon le
+     premier favori du Café. Rend { id, size, nom } ou null. */
+  function cafeHabituel() {
+    const repas = (global.Store ? Store.all('meals') : [])
+      .filter((m) => m.codex && m.codex.tab === 'sb' && m.codex.id)
+      .sort((a, b) => (b._at || 0) - (a._at || 0));
+    for (const m of repas) {
+      const d = ALL('sb').find((x) => x.id === m.codex.id);
+      if (d) return { id: d.id, size: m.codex.size || S.size || 'g', nom: d.nom };
+    }
+    const f = favorites().find((x) => x.tab === 'sb');
+    return f ? { id: f.id, size: S.size || 'g', nom: f.nom } : null;
+  }
+
+  global.Codex = { init, show, ouvrir, favorites, cafeHabituel, openDrawer, createFlow, creations, state: S, donnees, pourJournal, courses: ouvrirCourses };
 })(window);

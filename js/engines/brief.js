@@ -304,7 +304,7 @@
         const le = new Date(cible).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
         items.push({ ecart: ecart, titre: p.nom + ' · ' + quand, apercu: 'Pense à ' + p.nom + ' : c\'est ' + quand,
           texte: 'Sa date importante, le ' + le + '. ' + (ecart <= 3 ? 'C\'est le moment de penser au cadeau.' : 'Tu as le temps de trouver une idée.'),
-          lien: '#/sortir/cadeaux' });
+          lien: '#/sortir/cadeaux/' + encodeURIComponent(p.id) });
       });
     } catch (e) {}
     items.sort((a, b) => a.ecart - b.ecart);

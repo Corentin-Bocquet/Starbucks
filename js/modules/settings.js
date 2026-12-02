@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  let root = null, focus = null;
+  let root = null, focus = null, avanceOuvert = false;
 
   /* Moi range chaque section sur sa propre ligne : la route
      #/moi/reglages/<section> n'affiche donc QUE cette section, avec
@@ -72,24 +72,21 @@
           'aucune table n\'est partagée, seul le compte l\'est.</p>' : '') +
       '</div>' +
 
-      /* ---- IA ---- */
+      /* ---- IA ----
+         En surface, une seule ligne d'état : un nouveau venu n'a rien
+         à régler, le serveur EVER fait marcher l'IA. Les clés, le test,
+         le journal et le cache attendent dans « Avancé ». */
       '<div class="section" data-sec="ia">' +
         '<div class="sechead"><h2 style="font-size:16px">Intelligence artificielle</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="gemini"><span class="ic marque">' + Icon.marque('gemini', 21) + '</span>' +
-            '<span class="tx"><b>Clé Gemini</b><small>' + etatIA() + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="tmdb">' + ico('film') +
-            '<span class="tx"><b>Clé TMDB</b><small>' + (Store.get('tmdbKey', '') ? 'Configurée' : 'Facultative, pour les affiches de films') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="google"><span class="ic marque">' + Icon.marque('gcal', 21) + '</span>' +
-            '<span class="tx"><b>Google Agenda</b><small>' + (Store.get('googleClientId', '') ? 'Configuré' : 'Sans cela, les événements passent par un fichier .ics') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '<div class="rowitem ia-etat">' + ico('sparkle') +
+            '<span class="tx"><b>' + (AI.available() ? 'IA active' : 'IA coupée') + '</b><small>' + etatIA() + '</small></span>' +
+            '<span class="ia-point' + (AI.available() ? ' on' : '') + '" aria-hidden="true"></span></div>' +
           /* Les icones 3D ont ete essayees a la place des photos sur
              toutes les cartes. Les photos restent plus parlantes,
              mais les 33 fichiers sont toujours la : l'interrupteur
              permet de comparer sans rien reinstaller. */
-          '<button class="rowitem" data-act="ic3d">' + ico('sparkle') +
+          '<button class="rowitem" data-act="ic3d">' + ico('palette') +
             '<span class="tx"><b>Icônes 3D sur les cartes</b><small>' +
             (Store.get('icones3d', true)
               ? 'Activées · les cartes montrent les icônes en verre'
@@ -107,13 +104,28 @@
               ? 'Enregistrée'
               : 'Pour « Me voir avec » dans les tenues') + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="diag">' + ico('bolt') +
-            '<span class="tx"><b>Tester l\'IA</b><small>' +
-            (AI.currentModel() ? 'Modèle actif : ' + UI.esc(AI.currentModel()) : "Vérifie que l'IA répond") +
-            '</small></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="clearcache">' + ico('refresh') +
-            '<span class="tx"><b>Vider le cache des réponses IA</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
+        '<details class="repli avance"' + (avanceOuvert ? ' open' : '') + '>' +
+          '<summary><span class="tx"><b>Avancé</b><small>Clés personnelles, test, journal et cache</small></span>' +
+            '<span class="rchev" aria-hidden="true">' + Icon('next', 15) + '</span></summary>' +
+          '<div class="rcorps"><div class="list">' +
+            '<button class="rowitem" data-act="gemini"><span class="ic marque">' + Icon.marque('gemini', 21) + '</span>' +
+              '<span class="tx"><b>Clé Gemini personnelle</b><small>' + (Store.get('geminiKey', '') ? 'Clé personnelle · ' + mask(Store.get('geminiKey', '')) : 'Facultative : le serveur EVER suffit') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="tmdb">' + ico('film') +
+              '<span class="tx"><b>Clé TMDB</b><small>' + (Store.get('tmdbKey', '') ? 'Configurée' : 'Facultative, pour les affiches de films') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="google"><span class="ic marque">' + Icon.marque('gcal', 21) + '</span>' +
+              '<span class="tx"><b>Google Agenda</b><small>' + (Store.get('googleClientId', '') ? 'Configuré' : 'Sans cela, les événements passent par un fichier .ics') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="diag">' + ico('bolt') +
+              '<span class="tx"><b>Tester l\'IA</b><small>' +
+              (AI.currentModel() ? 'Modèle actif : ' + UI.esc(AI.currentModel()) : 'Diagnostic et journal des derniers appels') +
+              '</small></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="clearcache">' + ico('refresh') +
+              '<span class="tx"><b>Vider le cache des réponses IA</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '</div></div>' +
+        '</details>' +
       '</div>' +
 
       sectionBrief() +
@@ -173,6 +185,9 @@
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
           '<button class="rowitem" data-act="import">' + ico('upload') +
             '<span class="tx"><b>Importer une sauvegarde</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '<button class="rowitem" data-act="codex">' + ico('coffee') +
+            '<span class="tx"><b>Café, Bar et Recettes</b><small>Favoris, stock et liste de courses</small></span>' +
+            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
           '<button class="rowitem" data-act="wipe">' + ico('trash') +
             '<span class="tx"><b>Tout effacer</b><small>Définitif sur cet appareil</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
@@ -249,16 +264,17 @@
   /* L'IA marche sans clé, par le serveur EVER : « Non configurée »
      laissait croire qu'elle était coupée. */
   function etatIA() {
-    const k = Store.get('geminiKey', '');
-    if (k) return 'Clé personnelle · ' + mask(k);
-    if (AI.available()) return 'IA active via le serveur EVER · clé facultative';
-    return "Non configurée : l'IA est coupée";
+    if (Store.get('geminiKey', '')) return 'Avec ta clé Gemini personnelle';
+    if (AI.available()) return 'Par le serveur EVER, rien à régler';
+    return 'Aucun serveur ni clé : réglable dans Avancé';
   }
 
   function bind() {
     root.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { Store.set('theme', b.dataset.theme); App.applyTheme(); render(); });
     root.querySelectorAll('[data-maps]').forEach((b) => b.onclick = () => { Store.set('mapsProvider', b.dataset.maps); render(); });
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => acts[b.dataset.act] && acts[b.dataset.act]());
+    const av = root.querySelector('.repli.avance');
+    if (av) av.ontoggle = () => { avanceOuvert = av.open; };
   }
 
   /* Une illustration 3D a la place de l'icone de trait : une icone
@@ -569,6 +585,43 @@
     },
 
     /* --- Données --- */
+    /* Les données du Codex (Café, Bar, Recettes) : sorties du tiroir
+       « Ma cuisine / Mon bar », elles vivent ici avec les autres. */
+    codex: () => {
+      if (!global.Codex || !Codex.donnees) return;
+      const D = Codex.donnees;
+      const nb = D.nbFavoris();
+      UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+        '<h2 style="font-size:22px">Café, Bar et Recettes</h2>' +
+        '<p class="mdesc">Tes favoris, ce que tu as en stock et ta liste de courses.</p>' +
+        '<div class="list" style="margin-top:14px">' +
+          '<button class="rowitem" data-cx="texte">' + ico('copy') +
+            '<span class="tx"><b>Copier en texte</b><small>Pour le coller dans une note ou un message</small></span></button>' +
+          '<button class="rowitem" data-cx="json">' + ico('download') +
+            '<span class="tx"><b>Télécharger en JSON</b><small>Stock, favoris, cocktails réalisables</small></span></button>' +
+          '<button class="rowitem" data-cx="txt">' + ico('download') +
+            '<span class="tx"><b>Télécharger la liste de courses</b><small>Fichier texte</small></span></button>' +
+        '</div>' +
+        '<div class="list" style="margin-top:12px">' +
+          '<button class="rowitem" data-cx="favoris"' + (nb ? '' : ' disabled') + '>' + ico('heart') +
+            '<span class="tx"><b>Effacer les favoris</b><small>' + (nb ? nb + ' favori' + (nb > 1 ? 's' : '') : 'Aucun favori') + '</small></span></button>' +
+          '<button class="rowitem" data-cx="stock">' + ico('refresh') +
+            '<span class="tx"><b>Réinitialiser le stock</b><small>Tout redevient coché, dans les trois onglets</small></span></button>' +
+        '</div></div>', { onMount: (sh) => {
+          const on = (k, fn) => { const b = sh.querySelector('[data-cx="' + k + '"]'); if (b) b.onclick = fn; };
+          on('texte', () => UI.copy(D.texte()));
+          on('json', () => D.telecharger('json'));
+          on('txt', () => D.telecharger('txt'));
+          on('favoris', async () => {
+            if (!await UI.confirmSheet('Effacer les favoris', 'Les cœurs posés dans Café, Bar et Recettes seront retirés.', true)) return;
+            D.effacerFavoris(); UI.toast('Favoris effacés');
+          });
+          on('stock', async () => {
+            if (!await UI.confirmSheet('Réinitialiser le stock', 'Tous les ingrédients redeviennent cochés dans Café, Bar et Recettes.', true)) return;
+            D.reinitialiserStock(); UI.toast('Stock réinitialisé');
+          });
+        } });
+    },
     export: () => {
       UI.download('ever-sauvegarde-' + UI.day.today() + '.json', JSON.stringify(Store.exportAll(), null, 2), 'application/json');
       UI.toast('Sauvegarde téléchargée');

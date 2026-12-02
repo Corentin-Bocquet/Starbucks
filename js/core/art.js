@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Illustrations
+   EVER : Illustrations
 
    Les icônes de trait disent ce qu'une chose est. Ces
    illustrations-là disent qu'elle compte. On les pose là où l'œil

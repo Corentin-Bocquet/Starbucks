@@ -143,7 +143,7 @@
       e.currentTarget.innerHTML = '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (on ? 'Retirer' : 'Favori');
       UI.haptic('light');
     };
-    box.querySelector('[data-like]').onclick = () => { Reco.learn(f, false); UI.toast('On evitera'); };
+    box.querySelector('[data-like]').onclick = () => { Reco.learn(f, false); UI.toast('On évitera'); };
   }
 
   /* « J'ai mangé ça » : une quantité, puis la table d'aliments
@@ -388,5 +388,19 @@
   }
 
   App.register('foods', { mount: mount });
-  global.FoodRoulette = { mount };
+  /* La carte d'un Délice précis, dans la pop-up de la roue : pour la
+     recherche globale. */
+  async function ouvrir(id) {
+    const f = Store.find('foods', id);
+    if (!f) return;
+    const hote = await avecRoue();
+    const box = hote.querySelector('[data-result]');
+    if (!box) return;
+    box.innerHTML = card(f);
+    bindCard(box, f);
+    if (global.Photos) Photos.hydrate(box);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  global.FoodRoulette = { mount, ouvrir };
 })(window);

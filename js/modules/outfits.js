@@ -2683,6 +2683,9 @@
        Style ; il écrit `tenuesJour` une fois fini. */
     choisir: () => chargerHeures().catch(() => null).then(() => choisirLeJour()),
     porter: (id) => porter(id),
+    /* La fiche d'une tenue, d'une pièce : pour la recherche globale. */
+    ouvrirTenue: (id) => ouvrirTenue(id),
+    ouvrirPiece: (id) => openGarment(id),
     autre: () => autre(),
     changer: () => changer(),
     porteeAujourdhui: () => { const j = lireJour(); return j && j.porte ? j.porte : null; },

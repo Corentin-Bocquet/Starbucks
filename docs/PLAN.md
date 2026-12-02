@@ -22,7 +22,7 @@ Chaque phase peut être livrée seule. Dans chaque phase, les éléments sont cl
 
 ---
 
-## PHASE 1 — Bugs confirmés (livrable 1, avant toute refonte)
+## PHASE 1 : Bugs confirmés (livrable 1, avant toute refonte)
 
 ### 1A. Données et sécurité (le plus urgent, petit volume de code)
 
@@ -195,7 +195,7 @@ Chaque phase peut être livrée seule. Dans chaque phase, les éléments sont cl
 
 ---
 
-## PHASE 2 — Navigation regroupée : 5 onglets, plus de menu caché, toutes les pages gardées
+## PHASE 2 : Navigation regroupée : 5 onglets, plus de menu caché, toutes les pages gardées
 
 Dépend de la phase 1B (sticky, retour, `unmount`).
 
@@ -223,11 +223,11 @@ Dépend de la phase 1B (sticky, retour, `unmount`).
 
 | Onglet | Contenu | Page par défaut |
 |---|---|---|
-| **Aujourd'hui** | `today` : squelette en phase 2, rempli en phase 3 | — |
+| **Aujourd'hui** | `today` : squelette en phase 2, rempli en phase 3 | – |
 | **Manger** | sous-onglets Recettes · Café · Bar · Délices. Recettes, Café et Bar passent par `#viewCodex` ; Délices monte `foodroulette` dans la vue générique, et la barre `#sousnav` reste au-dessus des deux vues. Libellé « Délices » maintenu ; l'id `foods` est renommé `delices` plus tard, avec un alias. | Recettes |
 | **Sortir** | sous-onglets Idées (activities) · Ville (city, avec les bons plans) · Films · Cadeaux | Idées |
 | **Style** | sous-onglets Aujourd'hui · Penderie · Mes tenues, à partir des modes internes de `outfits.js:46-52`, routés `#/outfits/penderie` et `#/outfits/tenues` | Aujourd'hui |
-| **Moi** | page d'accueil en cartes, voir ci-dessous | — |
+| **Moi** | page d'accueil en cartes, voir ci-dessous | – |
 
 - **Page Moi :**
   - en tête : avatar, pseudo et état de synchronisation ;
@@ -265,7 +265,7 @@ Dépend de la phase 1B (sticky, retour, `unmount`).
 
 ---
 
-## PHASE 3 — Demandes du propriétaire
+## PHASE 3 : Demandes du propriétaire
 
 > **Faite en v12.1.0** : 3A (moods et saisons multiples, tenue du jour choisie parmi mes tenues avec pré-score puis IA à `enum` strict, Je la porte et Une autre jusque sur Aujourd'hui), 3B (moteur `js/engines/bilan.js`, bilan d'abord dans Santé, mini-bilan dans Alimentation) et 3C (`js/engines/brief.js`, deux couches, Réglages > Brief du jour).
 >
@@ -408,7 +408,32 @@ Prérequis : phase 1A-4, la sécurité du proxy, car le brief appelle l'IA chaqu
 
 ---
 
-## PHASE 4 — Finition du design (après la stabilisation de la structure)
+## PHASE 4 : finition du design (faite en 13.0.0, le 02/12/2026)
+
+> **Faite en 13.0.0.** Passe de designer sur les quatre zones (coque, Sortir,
+> Manger et Forme, Style), CSS fusionné dans `components.css` (sections 52
+> à 56, aucun `!important` dans ce fichier), `p4-*.css` supprimés.
+> - Fait : 3. Simplification des écrans en entier (Activités : un bouton,
+>   humeurs en rangée, modes Roue / Trois idées / Surprise dans la pop-up,
+>   budget compact, résultat condensé ; Codex : recherche + « Ma cuisine /
+>   Mon bar », `#codexCreate`, `#codexAll` et `#codexSizes` retirés, tailles
+>   dans la fiche, tiroir épuré, export et effacement dans Moi > Mes
+>   données ; Films : la liste d'abord ; Tenues : repli « Détails »).
+> - Fait : 4. en partie : Réglages par section, IA en une ligne d'état
+>   (« IA active, par le serveur EVER » ou « Coupée ») et repli Avancé
+>   (clé Gemini, TMDB, Google Agenda, diagnostic et journal, cache).
+> - Fait : 2. en partie : cibles de 44 px sur les nouveaux écrans,
+>   `user-scalable=no` retiré, `role=dialog` sur la feuille, verre du thème
+>   clair (barre du haut, feuilles plein écran, toasts).
+> - **Reste** : 1. (fusion d'`aurora.css` dans `tokens.css`, blocs de
+>   `finition.css` à rapatrier, ses 38 `!important`, 10 dans `aurora.css`,
+>   CSS mort `.hubgrid`, `.hubtile`, `.brandmark`) ; 2. contraste de
+>   `--muted` / `--faint` en clair et cartes du Codex en `<button>` ;
+>   3. le « glisser » des modes Trois idées et Surprise reste (un toucher
+>   sur le bouton lance aussi) ; 4. fusion de l'avatar et de « Ma photo »,
+>   « Images générées » ; 5. manifeste et barre d'état sombres ;
+>   6. nettoyage du code mort.
+
 
 1. **CSS**
    - Fusionner `aurora.css` dans `tokens.css` comme thème sombre unique.
@@ -454,7 +479,23 @@ Prérequis : phase 1A-4, la sécurité du proxy, car le brief appelle l'IA chaqu
 
 ---
 
-## PHASE 5 — Nouvelles fonctionnalités
+## PHASE 5 : nouvelles fonctionnalités (en grande partie faite en 13.0.0)
+
+> **Faites en 13.0.0** : 1 (« On y va » et journal des sorties, quête
+> « Sortir 3 fois »), 2 (Annuler : `UI.annuler`, `UI.supprimer`), 3
+> (dernière synchro dans l'en-tête de Moi), 4 (recherche dans tout le
+> contenu, dans `app.js` et non dans un `recherche.js`), 6 (Mes
+> plateformes), 9 (premier lancement en trois écrans), 11 (« Déjà
+> offert »). En plus : J'ai bu ça vers le journal, caféine, Comme
+> d'habitude, étiquette inconnue (`produitsPerso`), charge
+> d'entraînement, laverie, météo heure par heure, Mon café en un toucher.
+> - En partie : 5 (les proches à J-14 sont dans le brief du jour et
+>   ouvrent leur fiche, pas encore de carte dédiée sur Aujourd'hui) ;
+>   7 (liste de courses à copier ou télécharger, pas encore cochable dans
+>   `lists.js`).
+> - **Reste** : 8 (mode cuisine pas-à-pas), 10 (bilan hebdo du dimanche),
+>   12 (favoris transversaux dans Moi), 13 (suivi des nouvelles saisons).
+
 
 ### Retenues (par ordre de valeur / effort)
 

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Calendrier
+   EVER : Calendrier
 
    Deux chemins, un seul bouton pour l'utilisateur :
 

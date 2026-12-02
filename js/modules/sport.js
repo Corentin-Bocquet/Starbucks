@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Sport
+   EVER : Sport
 
    Ce que ce module permet :
      - consigner une séance de musculation, exercice par exercice,
@@ -765,7 +765,7 @@
     });
     if (global.Gestes) detacheLignes = Gestes.activer(root, (action) => {
       const [quoi, id] = action.split(':');
-      if (quoi === 'del') { Store.del('seances', id); UI.haptic('warning'); render(); }
+      if (quoi === 'del') retirerSeance(id);
     }) || null;
   }
 
@@ -1124,6 +1124,15 @@
   /* ============================================================
      Détail d'une séance
      ============================================================ */
+  /* Retirer une séance : tout de suite, avec 5 s pour Annuler. */
+  function retirerSeance(id) {
+    const s = Store.find('seances', id);
+    if (!s) return;
+    const refaire = () => { if (actif && root) render(); };
+    UI.supprimer('seances', id, { message: (s.nom || 'Séance') + ' retirée', rendu: refaire });
+    refaire();
+  }
+
   function voirSeance(id) {
     const s = Store.find('seances', id);
     if (!s) return;
@@ -1136,15 +1145,13 @@
           '<div class="num"><b>' + UI.fmt.n(s.kcal) + '</b><span>kcal</span></div>' +
           '<div class="num"><b>' + UI.fmt.n(s.minutes) + '</b><span>minutes</span></div>' +
           '<div class="num"><b>' + (s.type === 'muscu' ? (s.series || []).length : s.met) + '</b><span>' + (s.type === 'muscu' ? 'séries' : 'MET') + '</span></div>' +
-          '<div class="num"><b>' + (s.tonnage ? (s.tonnage >= 1000 ? (s.tonnage / 1000).toFixed(1) + ' t' : UI.fmt.n(s.tonnage) + ' kg') : '—') + '</b><span>soulevé</span></div>' +
+          '<div class="num"><b>' + (s.tonnage ? (s.tonnage >= 1000 ? (s.tonnage / 1000).toFixed(1) + ' t' : UI.fmt.n(s.tonnage) + ' kg') : '–') + '</b><span>soulevé</span></div>' +
         '</div>' +
         detail +
         '<button class="btn danger block" style="margin-top:18px" data-del>' + Icon('trash', 16) + 'Supprimer</button>' +
       '</div>',
       { onMount: (sh) => {
-          sh.querySelector('[data-del]').onclick = () => {
-            Store.del('seances', id); UI.closeSheet(); UI.haptic('warning'); if (actif && root) render();
-          };
+          sh.querySelector('[data-del]').onclick = () => { UI.closeSheet(); retirerSeance(id); };
         } }
     );
   }

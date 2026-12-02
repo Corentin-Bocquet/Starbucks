@@ -1022,5 +1022,6 @@
   }
 
   App.register('media', { mount: mount });
-  global.Media = { mount, PLATEFORMES };
+  /* ouvrir(id) : la fiche d'un film ou d'une série (recherche globale). */
+  global.Media = { mount, ouvrir, PLATEFORMES };
 })(window);

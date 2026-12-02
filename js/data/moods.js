@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Les six tasses
+   EVER : les six tasses
 
    Toutes les émotions positives passent par six neurotransmetteurs.
    Les drogues les remplissent vite et cassent la capacité à les
@@ -206,7 +206,7 @@
   const MIROIR = {
     dopamine:      'Quand on tourne en rond sur le téléphone, c\'est en général cette tasse-là qui est vide.',
     serotonine:    'Quand on rafraîchit ses vues et ses likes, c\'est celle-là.',
-    cannabinoides: 'Quand on scrolle en cherchant de la chaleur humaine, c\'est celle-là — et le scroll ne la remplit jamais.',
+    cannabinoides: 'Quand on scrolle en cherchant de la chaleur humaine, c\'est celle-là, et le scroll ne la remplit jamais.',
     opioides:      'Quand on cherche à s\'anesthésier plutôt qu\'à se sentir mieux, c\'est celle-là.',
     testosterone:  'Quand on n\'ose plus rien, c\'est celle-là.',
     ocytocine:     'Quand rien ne remplace une présence, c\'est celle-là.'

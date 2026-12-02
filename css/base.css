@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Base : remise a zero, typographie, gabarit, chrome
+   EVER : Base : remise a zero, typographie, gabarit, chrome
    ============================================================ */
 
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }

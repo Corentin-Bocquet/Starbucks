@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Table d'aliments courants
+   EVER : Table d'aliments courants
 
    Open Food Facts ne connait que des produits emballes avec un
    code-barres. Un kebab, une part de lasagnes, une assiette de

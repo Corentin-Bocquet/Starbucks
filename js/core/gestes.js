@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Gestes
+   EVER : Gestes
 
    Deux gestes, deux usages, un seul module :
 

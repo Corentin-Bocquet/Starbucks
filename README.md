@@ -17,7 +17,7 @@ possible, en option.
 | # | Étape | Détail |
 |---|---|---|
 | 1 | **Ouvrir le site sur iPhone** | Safari → Partager → *Sur l'écran d'accueil* → **EVER** |
-| 2 | **Clé Gemini (facultative)** | L'IA marche sans. Pour utiliser ton propre quota : Moi (la bulle avatar) → *Intelligence artificielle* → *Clé Gemini*, à créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
+| 2 | **Clé Gemini (facultative)** | L'IA marche sans. Pour utiliser ton propre quota : Moi (la bulle avatar) → *Intelligence artificielle* → *Avancé* → *Clé Gemini personnelle*, à créer sur [aistudio.google.com](https://aistudio.google.com/apikey) |
 | 3 | **Créer son compte** | Moi (la bulle avatar) → *Se connecter* ou *Créer un compte*. Facultatif : tout marche sans, mais rien ne se synchronise ni ne se partage |
 
 C'est tout. Rien d'autre à configurer.
@@ -29,7 +29,7 @@ la fonction `sql/edge/ever-ai.ts` appelle Google à la place de l'app. Elle
 n'accepte que les modèles *flash* et ne bascule jamais d'elle-même sur un
 modèle *pro*. Une clé personnelle, si tu en mets une, reste sur ton
 téléphone : refusée par Google, elle est mise de côté dix minutes et l'app
-repasse par le serveur. Une nouvelle clé, ou Moi → Réglages → *Tester l'IA*,
+repasse par le serveur. Une nouvelle clé, ou Moi → Intelligence artificielle → Avancé → *Tester l'IA*,
 lève cette pause tout de suite.
 
 ---
@@ -54,7 +54,10 @@ Réglages et l'aide, rangés comme les Réglages d'iOS.
 
 **La loupe**, en haut à gauche : une recherche plein écran sur les pages,
 les segments et les rubriques de Moi, avec les mots du quotidien (« muscu »,
-« séance », « bons plans », « proches », « objectifs »).
+« séance », « bons plans », « proches », « objectifs »), et sur tout le
+contenu : boissons, cocktails, recettes, Délices, idées et adresses, films,
+proches, tenues, vêtements et la table d'aliments. Un résultat ouvre
+directement sa fiche (voir *Phase 4* plus bas).
 
 **Trois façons de décider**, dans Sortir > Idées comme dans Manger > Délices :
 
@@ -137,6 +140,108 @@ un toucher ouvre la feuille complète.
   semaine (fibres, sel, sucres, protéines par kilo, calories trop basses)
   et la remarque du jour ; le détail s'ouvre au toucher.
 - **Pas un avis médical**, écrit sous chaque bilan. Jamais de diagnostic.
+
+### Phase 4 (version 13.0.0) : passe de designer et nouvelles fonctions
+
+Chaque écran a été repris en designer produit : une action principale par
+écran, du verre neutre partout, la couleur seulement dans le contenu d'un
+univers, des cibles de 44 px, et un plan B quand l'IA ou le réseau manque.
+Le CSS de la phase vit dans `css/components.css`, sections 52 à 56.
+
+**La coque**
+
+- **Recherche dans le contenu.** La loupe cherche aussi dans les fiches
+  (voir plus haut). Chaque module expose de quoi ouvrir la sienne :
+  `Codex.ouvrir(id, onglet)`, `Media.ouvrir(id)`, `Outfits.ouvrirTenue(id)`,
+  `Outfits.ouvrirPiece(id)`, `FoodRoulette.ouvrir(id)`,
+  `Activities.ouvrir(id)` et `Activities.ficheLieu(id)` ; un proche ouvre
+  `#/sortir/cadeaux/<id>`.
+- **Humeur rapide.** Le geste Humeur d'Aujourd'hui ouvre une feuille de
+  deux questions (humeur et énergie, de 1 à 5) ; *Saisir toute ma journée*
+  ouvre la saisie complète, titrée « Ta journée d'aujourd'hui ».
+- **Mon café.** Le geste consigne d'un toucher le café habituel (le dernier
+  noté depuis le Café, sinon le premier favori du Café, à sa taille) avec
+  un toast *Annuler* ; sans café connu, il ouvre Manger > Café.
+- **Annuler partout.** `UI.annuler(message, defaire, opts)` et
+  `UI.supprimer(collection, id, opts)` (`js/core/ui.js`) : une suppression
+  se fait tout de suite, sans confirmation, et un toast *Annuler* reste
+  5 s avec sa jauge. Repas et séances supprimés, humeur, café, tenue
+  portée, sortie notée, idée offerte : tout se défait ainsi. Un toast
+  effacé ne capte plus les touchers.
+- **Premier lancement.** Sur un profil neuf, trois écrans : la ville, les
+  centres d'intérêt (qui rangent les écrans en premier), puis des bulles
+  au-dessus de la barre du bas. Une seule fois (`accueilFait`) ; sur un
+  appareil qui a déjà des données, la visite ne s'affiche pas.
+- **Réglages par section.** `#/moi/reglages/<section>` (compte, ia, brief,
+  objectifs, nutrition, apparence, donnees, apropos) n'affiche que cette
+  section, avec son nom dans la barre. Moi les range en lignes.
+- **Intelligence artificielle** : en surface, une ligne d'état seulement
+  (« IA active, par le serveur EVER » ou « IA coupée »), les icônes 3D et
+  Ma photo. Le repli **Avancé** garde la clé Gemini personnelle, TMDB,
+  Google Agenda, *Tester l'IA* (diagnostic et journal des derniers appels)
+  et le cache.
+- **Mes données > Café, Bar et Recettes** (`Codex.donnees`) : copier en
+  texte, télécharger en JSON ou la liste de courses en texte, effacer les
+  favoris, réinitialiser le stock. Ces actions ont quitté le tiroir.
+- **Thème clair** : barre du haut en capsule de verre, feuilles plein
+  écran sur fond flouté, toasts en verre ; le tiroir fermé n'a plus d'ombre.
+
+**Sortir**
+
+- **Un seul bouton**, *Trouve-moi une idée*, ouvre une feuille avec trois
+  **modes de tirage** (Roue, Trois idées, Surprise ; le dernier choisi est
+  gardé dans `actMode`) et l'humeur choisie en tête.
+- **On y va** est l'action principale d'un résultat : elle note une vraie
+  sortie dans l'historique (différente d'un simple tirage) et compte pour la
+  quête de la semaine **Sortir 3 fois** (points de type `sortie`).
+- **Films > Mes plateformes** (`mesPlateformes`) : les services auxquels tu
+  es abonné, cochés une fois ; les fiches les mettent en avant.
+- **Cadeaux > Déjà offert** : une idée offerte garde sa ligne, avec la date,
+  pour ne jamais offrir deux fois la même chose. Le rappel d'un proche dans
+  le brief ouvre directement sa fiche.
+- **Ville, plans B** : sans guide (jamais écrit, IA absente ou en panne),
+  un message neutre et ce qui marche sans IA ; un ancien guide reste
+  affiché si la mise à jour échoue, et le dit.
+
+**Manger et Forme**
+
+- **J'ai bu ça / J'ai mangé ça** dans chaque fiche du Codex : la ligne part
+  au journal avec ses kcal (estimées pour un cocktail ou une recette, à la
+  portion), sa caféine et la référence de la fiche (`codex`).
+- **Tailles** Tall, Grande, Venti dans la fiche du Café : la composition,
+  les kcal et la caféine suivent. La barre du Codex ne garde que la
+  recherche et *Ma cuisine / Mon bar*.
+- **Substitutions** : « Il te manque… → remplace par » depuis une table
+  locale, sans IA. **Meilleur achat** : en tête du tiroir, l'ingrédient qui
+  débloquerait le plus de recettes. **Liste de courses** : ce qui manque
+  pour refaire tes favoris, à copier ou télécharger.
+- **Caféine du jour** dans Alimentation : total en mg, repère de 400 mg,
+  et une note douce après 14 h (à surveiller, pas un avis médical).
+- **Comme d'habitude** : un repas noté au moins trois fois en 14 jours au
+  même moment revient en un toucher.
+- **Étiquette inconnue** : un code-barres absent d'Open Food Facts propose
+  de photographier l'étiquette ; le produit est gardé sous son code
+  (`produitsPerso`) pour le prochain scan.
+- **À estimer** : une ligne sans calories connues porte le badge « à
+  estimer » (jamais « 0 kcal ») et s'estime en fond, par la table puis par
+  l'IA. Un scan de plat qui échoue le dit et propose la saisie à la main.
+- **Charge d'entraînement** dans Mon sport : les 7 derniers jours contre la
+  moyenne des 4 dernières semaines, avec la zone 80 à 130 % (repère
+  sportif, pas un avis médical).
+
+**Style**
+
+- **Le pourquoi juste** : trois lignes au plus, la journée puis deux
+  raisons ; la laverie y ajoute ce que l'IA ne sait pas.
+- **Visuels par sous-type** : une pièce sans photo montre la pièce exacte
+  découpée dans une image de la banque (`vcrop`), avec une pastille de sa
+  couleur.
+- **Laverie** : chaque pièce est propre ou au sale ; *Je la porte* compte un
+  port par pièce et l'envoie au sale au seuil de sa catégorie
+  (`lessiveSeuils`) ; *Lessive faite* remet tout au propre. La tenue du
+  jour écarte les tenues dont une pièce est au sale.
+- **Météo heure par heure** (Open-Meteo, gardée 45 minutes) : la tenue du
+  matin tient compte du soir.
 
 ---
 
@@ -393,7 +498,7 @@ sw.js                   service worker (réseau d'abord, médias en cache)
 css/
   tokens.css            couleurs, espaces, rayons, ombres, clair et sombre
   base.css              remise à zéro, gabarit, chrome
-  components.css        cartes, feuilles, roulette, anneaux, listes
+  components.css        cartes, feuilles, roulette, anneaux, listes ; tout nouveau CSS va ici, à la fin, en section numérotée (52 à 56 : phase 4)
 sounds/                 onze retours sonores, coupés par défaut
 js/
   config.js             valeurs publiques uniquement
@@ -450,7 +555,7 @@ Trois replis sont branchés dessus :
   n'est pas une panne, c'est un budget trop court : l'appel est rejoué avec
   trois fois plus de marge.
 
-Moi → Réglages → **Tester l'IA** affiche le modèle réellement utilisé, le modèle
+Moi → Intelligence artificielle → Avancé → **Tester l'IA** affiche le modèle réellement utilisé, le modèle
 d'images, et le nombre de modèles disponibles. En cas d'échec, il dit
 laquelle des cinq causes possibles s'applique, au lieu du message générique.
 

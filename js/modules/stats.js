@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Statistiques et progression
+   EVER : Statistiques et progression
    Une page de lecture, pas de saisie : ce que l'app sait de toi,
    résumé honnetement.
    ============================================================ */

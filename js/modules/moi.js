@@ -91,7 +91,7 @@
       groupe('Réglages', [
         { t: 'Compte', s: u ? (u.email || 'Connecté') : 'Se connecter ou créer un compte',
           icon: 'user', go: '#/moi/reglages/compte', mots: 'connexion pseudo deconnecter synchroniser' },
-        { t: 'Intelligence artificielle', s: (global.AI && AI.available && AI.available() ? 'Active' : 'Coupée') + ' · Gemini, TMDB, Agenda, portrait',
+        { t: 'Intelligence artificielle', s: global.AI && AI.available && AI.available() ? (Store.get('geminiKey', '') ? 'Active, avec ta clé' : 'Active, par le serveur EVER') : 'Coupée',
           icon: 'sparkle', go: '#/moi/reglages/ia', mots: 'ia gemini cle tmdb agenda icones portrait' },
         { t: 'Objectifs', s: UI.fmt.n(g.kcal || 0) + ' kcal · ' + UI.fmt.n(hg.steps || 0) + ' pas',
           icon: 'target', go: '#/moi/reglages/objectifs', mots: 'calories proteines pas sommeil' },
@@ -102,7 +102,7 @@
         { t: 'Importer et exporter', s: 'MyFitnessPal, fichiers CSV',
           icon: 'download', go: '#/moi/reglages/nutrition', mots: 'myfitnesspal csv import export' },
         { t: 'Mes données', s: UI.fmt.n(ko) + ' Ko sur cet appareil',
-          icon: 'lock', go: '#/moi/reglages/donnees', mots: 'sauvegarde exporter importer effacer' }
+          icon: 'lock', go: '#/moi/reglages/donnees', mots: 'sauvegarde exporter importer effacer favoris stock courses codex' }
       ]) +
       groupe('Aide', [
         { t: 'Découvrir EVER', s: 'Revoir la présentation en trois écrans', icon: 'sparkle', act: 'visite',

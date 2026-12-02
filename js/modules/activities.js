@@ -1822,8 +1822,18 @@
   App.register('activities', { mount: mount });
   /* Des le chargement : le guide et les bons plans lisent aussi le lieu. */
   try { migrerVilleAncienne(); } catch (e) { /* rien a migrer */ }
+  /* La carte d'une idée précise, avec ses lieux et « On y va » :
+     pour la recherche globale. */
+  function ouvrir(id) {
+    const a = Store.find('activities', id);
+    if (!a) return;
+    UI.openSheet(teteSheet(a.nom, 'Une idée de sortie', ['#B4472C', '#E8804F'], 'cible') +
+      '<div class="mbody"><div data-result></div></div>',
+      { onMount: (sh) => onResult(a, sh.querySelector('[data-result]'), '', { pasDeLog: true }) });
+  }
+
   global.Activities = {
-    mount, citySlug, lieu: placePicker, adresses: managePlaces,
+    mount, citySlug, lieu: placePicker, adresses: managePlaces, ouvrir, ficheLieu,
     tirage: ouvrirTirage,
     surprise: () => ouvrirTirage({ mode: 'surprise' }),
     threeIdeas: () => ouvrirTirage({ mode: 'trois' })

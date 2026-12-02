@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Configuration
+   EVER : Configuration
    ------------------------------------------------------------
    Ce fichier est public : il part sur GitHub Pages et n'importé
    qui peut le lire. On n'y met donc QUE des valeurs publiables.
@@ -34,7 +34,7 @@ window.EVER_CONFIG = {
      L'application interroge Google au premier appel, classe ce qui
      existe vraiment, et garde une liste ordonnée en cache pendant
      une semaine. Ces deux valeurs ne servent que de dernier recours
-     si la liste est injoignable — Google retire des modèles sans
+     si la liste est injoignable : Google retire des modèles sans
      préavis, et c'est exactement ce qui a cassé l'IA la première
      fois : gemini-2.0-flash avait disparu. */
   geminiTextModel:   'gemini-2.5-flash',
@@ -46,5 +46,5 @@ window.EVER_CONFIG = {
   foodApi:     'https://world.openfoodfacts.org/api/v2',
 
   appName:    'EVER',
-  appVersion: '12.1.0'
+  appVersion: '13.0.0'
 };

@@ -11,7 +11,7 @@
    Les appels aux API (Gemini, Supabase, météo, Open Food Facts)
    ne sont jamais mis en cache.
    ============================================================ */
-const VERSION = 'ever-v12.1.0';
+const VERSION = 'ever-v13.0.0';
 const SHELL = VERSION + '-shell';
 /* Nom fixe, indépendant de VERSION : les images ne changent pas
    d'une mise en ligne à l'autre, inutile de retélécharger 24 Mo. */

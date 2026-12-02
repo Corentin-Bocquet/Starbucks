@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Photos
+   EVER : Photos
 
    Deux endroits, et c'est voulu :
 

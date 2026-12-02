@@ -1166,7 +1166,12 @@
       });
     });
 
-    const res = await UI.promptSheet('Journée du ' + UI.day.label(k), champs, 'Enregistrer');
+    /* « Ta journée d'aujourd'hui », « Ta journée d'hier », « Ta journée
+       du lundi 30 novembre » : jamais « Journée du Aujourd'hui ». */
+    const titreJour = k === UI.day.today() ? 'Ta journée d\'aujourd\'hui'
+      : k === UI.day.add(UI.day.today(), -1) ? 'Ta journée d\'hier'
+      : 'Ta journée du ' + UI.day.label(k);
+    const res = await UI.promptSheet(titreJour, champs, 'Enregistrer');
     if (!res) return;
     /* On repart de la journee existante : modifier le poids ne doit
        pas effacer les pas notes hier soir. Un champ vide efface
