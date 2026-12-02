@@ -1,0 +1,224 @@
+/* ============================================================
+   Phase 4 : la coque (barre du haut, recherche, Aujourd'hui,
+   Moi, Réglages, Partage, toasts et feuilles génériques).
+   À fusionner dans components.css. Aucun !important.
+   ============================================================ */
+
+/* ---------- Le tiroir fermé ne déborde plus ----------
+   Hors écran par translateX(100%), il gardait son ombre : en thème
+   clair, une bande grise verticale longeait le bord droit de
+   toutes les pages. Fermé, il n'a plus ni ombre ni présence (et
+   ne prend plus le focus du clavier). */
+.drawer:not(.on) {
+  box-shadow: none; visibility: hidden;
+  transition: transform var(--d-slow) var(--spring), visibility 0s linear var(--d-slow), box-shadow 0s linear var(--d-slow);
+}
+.drawer.on { visibility: visible; }
+
+/* ---------- Thème clair : la barre du haut en capsule de verre ----------
+   Même géométrie que le thème sombre et que la barre du bas : une
+   pilule de 56 px qui flotte à 16 px des bords. Avant, une bande
+   plate pleine largeur, seul élément de la coque sans verre. */
+:root[data-theme="light"] .topbar {
+  position: sticky; top: calc(var(--safe-t) + 8px);
+  height: 56px; margin: calc(var(--safe-t) + 8px) 16px 0; padding: 0 6px;
+  border-radius: 999px; gap: 6px; border: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(255,255,255,.62));
+  -webkit-backdrop-filter: blur(26px) saturate(190%); backdrop-filter: blur(26px) saturate(190%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(16,14,13,.06), 0 18px 40px -18px rgba(20,17,15,.35);
+}
+:root[data-theme="light"] .topbar.scrolled {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(16,14,13,.08), 0 18px 40px -16px rgba(20,17,15,.42);
+}
+:root[data-theme="light"] .topbar .title { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+:root[data-theme="light"] .topbar .tbtn {
+  width: 44px; height: 44px;
+  background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.55));
+  box-shadow: inset 0 0 0 1px rgba(16,14,13,.07);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-theme="light"] .sousnav { top: calc(var(--safe-t) + 64px); padding: 8px 16px 4px; }
+/* La zone de l'encoche reste lisible quand le contenu défile dessous. */
+:root[data-theme="light"] body::after {
+  content: ''; position: fixed; left: 0; right: 0; top: 0; z-index: 69; pointer-events: none;
+  height: calc(var(--safe-t) + 14px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 92%, transparent), transparent);
+}
+
+/* ---------- Thème clair : les feuilles plein écran (recherche, brief) ----------
+   Un voile sombre à 45 % sous une feuille blanche à 88 % donnait un
+   gris laiteux opaque. Comme en sombre : la page reste visible,
+   floutée, sous un voile léger ; les cartes de verre portent le
+   contenu. */
+:root[data-theme="light"] .ov.plein {
+  padding: 0;
+  background: color-mix(in srgb, var(--bg) 46%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+}
+:root[data-theme="light"] .sheet.plein {
+  max-width: none; height: 100%; max-height: 100vh; border-radius: 0;
+  background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding-top: var(--safe-t);
+}
+:root[data-theme="light"] .recherche .search {
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.7));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.08), 0 10px 26px -16px rgba(20,17,15,.35);
+}
+:root[data-theme="light"] .sheet.plein .close {
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.65));
+  box-shadow: inset 0 0 0 1px rgba(16,14,13,.08), 0 6px 16px -10px rgba(20,17,15,.35);
+}
+
+/* ---------- Toast : verre dans les deux thèmes ---------- */
+:root[data-theme="light"] .toast {
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.78));
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.07), 0 18px 40px -16px rgba(20,17,15,.42);
+}
+.toast .toast-tx { min-width: 0; }
+.toast-act { min-height: 34px; }
+/* La jauge du délai d'un toast « Annuler » : elle se vide en 5 s. */
+.toast-jauge {
+  position: absolute; left: 24px; right: 24px; bottom: 5px; height: 2px; border-radius: 2px;
+  background: currentColor; opacity: .28; transform-origin: left center;
+  animation-name: toastJauge; animation-timing-function: linear; animation-fill-mode: forwards;
+}
+@keyframes toastJauge { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast-jauge { display: none; } }
+/* Une feuille ouverte occupe le bas de l'écran : le toast passe en
+   haut, il ne recouvre plus ses boutons. */
+body:has(.ov.on) .toast { bottom: auto; top: calc(var(--safe-t) + 14px); transform: translate(-50%, -16px); }
+body:has(.ov.on) .toast.on { transform: translate(-50%, 0); }
+
+/* ---------- Recherche ---------- */
+.recherche-nb { margin-left: auto; font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.recherche-groupe { padding-right: 4px; }
+.recherche-plus { display: flex; margin: 8px auto 0; min-height: 44px; }
+.recherche .list .rowitem { min-height: 56px; }
+
+/* ---------- Moi, Réglages, Partage : du verre neutre ----------
+   Pas de trait de couleur devant les titres de section, pas de
+   bandeau teinté : la couleur reste dans les univers. */
+body[data-univers="moi"][data-accent="neutre"] .sechead h2 { padding-left: 2px; }
+body[data-univers="moi"][data-accent="neutre"] .sechead h2::before { display: none; }
+body[data-univers="moi"][data-accent="neutre"] .sechead button { color: var(--ink-2); }
+body[data-univers="moi"][data-accent="neutre"] .banner:not(.danger):not(.warn):not(.ok),
+.banner.neutre {
+  color: var(--ink-2); border-left: 0;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] body[data-univers="moi"][data-accent="neutre"] .banner:not(.danger):not(.warn):not(.ok),
+:root[data-theme="dark"] .banner.neutre {
+  background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+.section.seule { padding-top: 16px; }
+/* La pastille de compte des Réglages, neutre comme l'avatar du haut. */
+:root[data-theme] body .list .rowitem .ic.neutre img { border-radius: inherit; }
+
+/* Partage et listes */
+.partage-vide { padding: 4px 16px 16px; }
+.partage-vide .empty { padding: 18px 4px 14px; }
+.partage-act { margin-top: 12px; }
+.partage-act .btn { min-height: 44px; }
+
+/* ---------- Humeur rapide ---------- */
+.humeur-q { margin-top: 18px; }
+.humeur-q .lb { display: block; margin: 0 4px 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.seg.humeur-seg { display: flex; }
+.seg.humeur-seg button {
+  flex: 1 1 0; min-width: 0; height: 60px; padding: 0 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+}
+.seg.humeur-seg button b { font-size: 18px; font-weight: 750; line-height: 1; color: var(--ink); }
+.seg.humeur-seg button small {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0;
+}
+.seg.humeur-seg button.on small { color: var(--ink); }
+.humeur [data-ok] { margin-top: 24px; }
+.humeur .humeur-tout { margin-top: 6px; min-height: 44px; }
+
+/* ---------- Premier lancement : trois écrans de verre ---------- */
+.visite { padding-top: 10px; text-align: center; }
+.visite-points { display: flex; justify-content: center; gap: 6px; margin: 2px 0 20px; }
+.visite-points i {
+  width: 6px; height: 6px; border-radius: 3px; background: var(--hairline-strong);
+  transition: width var(--d-base) var(--spring), background var(--d-base);
+}
+.visite-points i.on { width: 20px; background: var(--ink); }
+.visite-ill {
+  width: 68px; height: 68px; border-radius: 50%; margin: 0 auto 16px;
+  display: grid; place-items: center; color: var(--ink);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .visite-ill {
+  background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.06));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.06), 0 14px 30px -16px rgba(0,0,0,.8);
+}
+.visite h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 8px; }
+.visite .mdesc { max-width: 330px; margin: 0 auto 22px; line-height: 1.5; }
+.visite-deja {
+  display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 18px;
+  font-size: 14px; font-weight: 700; color: var(--ink);
+}
+.visite .btn.ghost { margin-top: 6px; min-height: 44px; }
+.visite-puces { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 24px; }
+.visite-puces .chip { min-height: 44px; padding: 0 16px; font-size: 14px; }
+/* Une puce choisie : un verre plus dense et du gras, jamais une couleur. */
+.visite-puces .chip.on {
+  font-weight: 800; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ink), 0 8px 18px -12px rgba(20,17,15,.4);
+}
+:root[data-theme="dark"] .visite-puces .chip.on {
+  background: linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,.12));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.7), inset 0 0 0 1.5px rgba(255,255,255,.55);
+}
+
+/* Étape 3 : les bulles au-dessus de la barre. */
+.visite-barre {
+  position: fixed; inset: 0; z-index: 250;
+  background: rgba(10, 8, 8, .32);
+  opacity: 0; transition: opacity var(--d-base) var(--ease);
+}
+:root[data-theme="dark"] .visite-barre { background: rgba(2, 6, 9, .5); }
+.visite-barre.on { opacity: 1; }
+body:has(.visite-barre) #tabbar, body:has(.visite-barre) #topbar { z-index: 260; pointer-events: none; }
+.visite-cible { outline: 2px solid color-mix(in srgb, var(--ink) 70%, transparent); outline-offset: 3px; }
+.visite-bulle {
+  position: absolute; padding: 16px 16px 12px; border-radius: 22px; text-align: left;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,255,255,.84));
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.07), 0 22px 44px -18px rgba(20,17,15,.45);
+  animation: visiteBulle var(--d-base) var(--spring);
+  --fond-pointe: rgba(255,255,255,.88);
+}
+:root[data-theme="dark"] .visite-bulle {
+  background: linear-gradient(170deg, rgba(44,56,66,.94), rgba(18,26,33,.95));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.06), 0 24px 50px -18px rgba(0,0,0,.85);
+  --fond-pointe: rgb(20, 28, 35);
+}
+@keyframes visiteBulle { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.visite-bulle.en-haut { animation-name: visiteBulleHaut; }
+@keyframes visiteBulleHaut { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .visite-bulle { animation: none; } }
+.visite-bulle b { display: block; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.visite-bulle p { margin-top: 4px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.visite-bulle .visite-astuce { font-size: 12.5px; color: var(--muted); }
+.visite-bas { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.visite-bas .btn { min-height: 40px; }
+.visite-n { flex: 1; font-size: 12px; font-weight: 600; color: var(--muted); }
+.visite-pointe {
+  position: absolute; bottom: -6px; left: var(--pointe, 50%);
+  width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg);
+  background: var(--fond-pointe); border-radius: 2px;
+}
+.visite-bulle.en-haut .visite-pointe { bottom: auto; top: -6px; }
+
+.visite .mdesc, .visite h2 { text-wrap: pretty; }
+.empty.illustre > .anime { width: max-content; }

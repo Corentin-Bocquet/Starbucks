@@ -708,7 +708,8 @@
         '<p class="brief-meta">' + esc(meta.join(' · ')) + '</p>' +
         '<div class="brief-actions">' +
           '<button class="btn sm" data-regen' + (enVol ? ' disabled' : '') + '>' + Icon('refresh', 15) + (enVol ? 'En préparation…' : 'Régénérer') + '</button>' +
-          '<button class="btn sm ghost" data-affiche>' + Icon('download', 15) + 'Affiche</button>' +
+          /* Même poids que Régénérer : deux actions secondaires sœurs. */
+          '<button class="btn sm" data-affiche>' + Icon('download', 15) + 'Affiche</button>' +
         '</div>' +
       '</header>' +
       (S.length ? corpsSections(S) :

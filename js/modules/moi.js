@@ -91,10 +91,12 @@
       groupe('Réglages', [
         { t: 'Compte', s: u ? (u.email || 'Connecté') : 'Se connecter ou créer un compte',
           icon: 'user', go: '#/moi/reglages/compte', mots: 'connexion pseudo deconnecter synchroniser' },
-        { t: 'Intelligence artificielle', s: 'Clé Gemini, TMDB, Google Agenda, Ma photo',
+        { t: 'Intelligence artificielle', s: (global.AI && AI.available && AI.available() ? 'Active' : 'Coupée') + ' · Gemini, TMDB, Agenda, portrait',
           icon: 'sparkle', go: '#/moi/reglages/ia', mots: 'ia gemini cle tmdb agenda icones portrait' },
         { t: 'Objectifs', s: UI.fmt.n(g.kcal || 0) + ' kcal · ' + UI.fmt.n(hg.steps || 0) + ' pas',
           icon: 'target', go: '#/moi/reglages/objectifs', mots: 'calories proteines pas sommeil' },
+        { t: 'Brief du jour', s: resumeBrief(),
+          icon: 'book', go: '#/moi/reglages/brief', mots: 'newsletter lecon fait prouve marches sections anti repetition' },
         { t: 'Apparence', s: theme + ', cartes, vibrations, sons',
           icon: 'theme', go: '#/moi/reglages/apparence', mots: 'theme sombre clair cartes vibrations sons meteo' },
         { t: 'Importer et exporter', s: 'MyFitnessPal, fichiers CSV',
@@ -103,6 +105,8 @@
           icon: 'lock', go: '#/moi/reglages/donnees', mots: 'sauvegarde exporter importer effacer' }
       ]) +
       groupe('Aide', [
+        { t: 'Découvrir EVER', s: 'Revoir la présentation en trois écrans', icon: 'sparkle', act: 'visite',
+          mots: 'presentation visite tutoriel aide premier lancement' },
         { t: 'Ce qu\'il faut savoir', s: 'Recettes, cocktails, santé : les limites', icon: 'info', act: 'savoir',
           mots: 'aide mentions avertissement medecin' },
         { t: 'À propos', s: 'EVER' + (version ? ', version ' + version : ''), icon: 'book', go: '#/moi/reglages/apropos',
@@ -138,7 +142,17 @@
     };
   }
 
+  function resumeBrief() {
+    if (!global.Brief || !Brief.config) return 'Sections, leçon, anti-répétition';
+    try {
+      const c = Brief.config();
+      const n = c.ordre.length - c.off.length;
+      return n + ' section' + (n > 1 ? 's' : '') + ' sur ' + c.ordre.length + ' · leçon, anti-répétition';
+    } catch (e) { return 'Sections, leçon, anti-répétition'; }
+  }
+
   const actions = {
+    visite: () => { UI.haptic('light'); if (global.Today && Today.visite) Today.visite(true); },
     sync: async (b) => {
       b.disabled = true;
       UI.toast('Synchronisation…');

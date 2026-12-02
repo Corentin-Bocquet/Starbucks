@@ -44,6 +44,11 @@
       detacheBrief = Brief.on(() => { if (actif) majBrief(); });
       Brief.preparer();
     }
+    /* Le premier lancement : la visite guidée, une seule fois. */
+    if (!Store.get('accueilFait', null)) {
+      if (profilNeuf()) setTimeout(() => { if (actif && !document.querySelector('#ov.on')) visite(); }, 700);
+      else Store.set('accueilFait', Date.now());
+    }
   }
 
   function unmount() {
@@ -73,7 +78,9 @@
   }
 
   async function meteo() {
-    if (!Store.get('useWeather', true)) return;
+    /* Sans ville choisie, la météo serait celle d'un lieu par défaut :
+       « Choisis ta ville · 7° couvert » ne dit pas où il fait 7°. */
+    if (!Store.get('useWeather', true) || !Store.get('place', null)) return;
     const n = ++jeton;
     let wx = null;
     try { wx = await Ctx.weather(); } catch (e) { wx = null; }
@@ -110,7 +117,7 @@
       '<h2 style="font-size:22px;margin-bottom:4px">Ajouter un repas</h2>' +
       '<p class="mdesc" style="margin-bottom:14px">Il rejoint ton journal d\'aujourd\'hui, dans Forme.</p>' +
       '<div class="list">' + METHODES.map((m) =>
-        '<button class="rowitem" data-m="' + m[0] + '"><span class="ic">' + Icon(m[1], 17) + '</span>' +
+        '<button class="rowitem" data-m="' + m[0] + '"><span class="ic neutre">' + Icon(m[1], 17) + '</span>' +
         '<span class="tx"><b>' + UI.esc(m[2]) + '</b><small>' + UI.esc(m[3]) + '</small></span>' +
         '<span class="rt">' + Icon('next', 15) + '</span></button>').join('') + '</div>' +
       '<button class="btn ghost block" style="margin-top:10px" data-ouvrir>Ouvrir mon journal</button>' +
@@ -135,6 +142,72 @@
     UI.toast('+250 ml · ' + litres(total) + ' aujourd\'hui', 5000, {
       label: 'Annuler',
       fn: () => { Food.setWater(avant); UI.haptic('light'); }
+    });
+  }
+
+  /* ---------- Humeur rapide ----------
+     Deux questions, deux touchers : l'humeur et l'énergie, de 1 à 5.
+     La donnée va exactement où la saisie de Santé l'écrit : la
+     journée du jour dans `healthDays`, champs `humeur` (Moral) et
+     `energie` (Énergie ressentie), notés sur 10. Le reste de la
+     journée (22 mesures) reste à un lien de là. */
+  const ECHELLES = [
+    { cle: 'humeur',  titre: 'Ton humeur',  mots: ['Dure', 'Bof', 'Correcte', 'Bonne', 'Super'] },
+    { cle: 'energie', titre: 'Ton énergie', mots: ['Vidé', 'Fatigué', 'Normale', 'En forme', 'À fond'] }
+  ];
+  function feuilleHumeur() {
+    const d = jour();
+    const avant = Store.all('healthDays').find((x) => x.day === d) || null;
+    const choix = {};
+    ECHELLES.forEach((e) => {
+      const v = avant && avant[e.cle] != null && avant[e.cle] !== '' ? Number(avant[e.cle]) : null;
+      choix[e.cle] = v != null && isFinite(v) ? Math.max(1, Math.min(5, Math.round(v / 2))) : null;
+    });
+    const ligne = (e) => '<div class="humeur-q">' +
+      '<span class="lb">' + UI.esc(e.titre) + '</span>' +
+      '<div class="seg large humeur-seg" role="radiogroup" aria-label="' + UI.attr(e.titre) + '" data-echelle="' + e.cle + '">' +
+        e.mots.map((m, i) => '<button type="button" role="radio" data-v="' + (i + 1) + '" aria-checked="' + (choix[e.cle] === i + 1) + '"' +
+          (choix[e.cle] === i + 1 ? ' class="on"' : '') + '><b>' + (i + 1) + '</b><small>' + UI.esc(m) + '</small></button>').join('') +
+      '</div></div>';
+    UI.openSheet('<div class="mbody humeur" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">Comment ça va\u00a0?</h2>' +
+      '<p class="mdesc" style="margin-bottom:6px">Deux touchers, pour suivre ta forme dans Santé.</p>' +
+      ECHELLES.map(ligne).join('') +
+      '<button class="btn primary block lg" data-ok' + (choix.humeur || choix.energie ? '' : ' disabled') + '>Enregistrer</button>' +
+      '<button class="btn ghost block humeur-tout" data-tout>' + Icon('edit', 15) + 'Saisir toute ma journée</button>' +
+      '</div>', {
+      onMount: (sh) => {
+        const ok = sh.querySelector('[data-ok]');
+        sh.querySelectorAll('[data-echelle]').forEach((g) => g.querySelectorAll('button').forEach((b) => b.onclick = () => {
+          choix[g.dataset.echelle] = Number(b.dataset.v);
+          g.querySelectorAll('button').forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(on)); });
+          ok.disabled = false;
+          UI.haptic('select');
+        }));
+        ok.onclick = () => { UI.closeSheet(); noterHumeur(choix, avant); };
+        sh.querySelector('[data-tout]').onclick = () => {
+          UI.closeSheet();
+          setTimeout(() => { if (global.Health && Health.saisir) Health.saisir(); else App.go('#/forme/sante'); }, 200);
+        };
+      }
+    });
+  }
+  function noterHumeur(choix, avant) {
+    const d = jour();
+    const patch = {};
+    ECHELLES.forEach((e) => { if (choix[e.cle]) patch[e.cle] = choix[e.cle] * 2; });
+    if (!Object.keys(patch).length) return;
+    let cree = null;
+    if (avant && avant.id && Store.find('healthDays', avant.id)) Store.put('healthDays', avant.id, patch);
+    else cree = Store.add('healthDays', Object.assign({ day: d }, patch));
+    /* L'analyse de Santé repart des nouvelles valeurs. */
+    Store.set('healthInsight', null);
+    UI.haptic('success');
+    UI.annuler('Humeur notée · ' + ECHELLES.filter((e) => choix[e.cle]).map((e) => e.mots[choix[e.cle] - 1].toLowerCase()).join(', '), () => {
+      if (cree) { Store.del('healthDays', cree.id); return; }
+      const remis = {};
+      ECHELLES.forEach((e) => { remis[e.cle] = avant[e.cle] != null ? avant[e.cle] : null; });
+      Store.put('healthDays', avant.id, remis);
     });
   }
 
@@ -280,7 +353,7 @@
       if (g === 'repas') { UI.haptic('light'); feuilleRepas(); }
       else if (g === 'eau') boireEau(b);
       else if (g === 'cafe') { UI.haptic('light'); App.go('#/manger/cafe'); }
-      else if (g === 'humeur') { UI.haptic('light'); if (global.Health && Health.saisir) Health.saisir(); }
+      else if (g === 'humeur') { UI.haptic('light'); feuilleHumeur(); }
     });
     root.querySelectorAll('[data-tenue]').forEach((b) => b.onclick = (ev) => {
       ev.stopPropagation();
@@ -298,6 +371,199 @@
     };
   }
 
+  /* ============================================================
+     Premier lancement : trois écrans de verre, passables
+
+       1. Ta ville (géolocalisation ou recherche, la même feuille
+          que la pastille Lieu) ;
+       2. Ce qui t'intéresse : des puces qui RÉORDONNENT seulement
+          (segment d'ouverture de chaque univers, ordre du brief),
+          sans rien masquer ;
+       3. Ta barre : une bulle au-dessus de chaque icône, puis de
+          l'avatar, avec l'astuce de l'appui long.
+     Aucune clé d'IA n'est demandée. Une seule fois : fermer ou
+     passer compte comme vu. Rejouable depuis Moi > Aide.
+     ============================================================ */
+  function profilNeuf() {
+    return !Store.get('place', null) && !Store.all('meals').length && !Store.all('garments').length &&
+      !Store.all('outfits').length && !Store.all('healthDays').length;
+  }
+  const fini = () => Store.set('accueilFait', Date.now());
+
+  const INTERETS = [
+    { id: 'recettes', nom: 'Cuisiner',        univ: 'manger', seg: 'recettes' },
+    { id: 'cafe',     nom: 'Café',            univ: 'manger', seg: 'cafe' },
+    { id: 'bar',      nom: 'Cocktails',       univ: 'manger', seg: 'bar' },
+    { id: 'delices',  nom: 'Quoi manger',     univ: 'manger', seg: 'delices' },
+    { id: 'idees',    nom: 'Sortir',          univ: 'sortir', seg: 'idees', brief: ['soir', 'idees'] },
+    { id: 'films',    nom: 'Films et séries', univ: 'sortir', seg: 'films', brief: ['soir'] },
+    { id: 'cadeaux',  nom: 'Offrir',          univ: 'sortir', seg: 'cadeaux', brief: ['proches'] },
+    { id: 'style',    nom: 'M\'habiller',      univ: 'style',  seg: 'tenues', brief: ['meteo'] },
+    { id: 'sport',    nom: 'Sport et forme',  univ: 'forme',  seg: 'sante', brief: ['forme'] },
+    { id: 'nutrition', nom: 'Nutrition',      univ: 'forme',  seg: 'alimentation', brief: ['forme'] },
+    { id: 'savoir',   nom: 'Apprendre',       brief: ['lecon', 'fait'] },
+    { id: 'marches',  nom: 'Marchés',         brief: ['marches', 'monde'] }
+  ];
+
+  function points(n) {
+    return '<div class="visite-points" aria-label="Étape ' + n + ' sur 3">' +
+      [1, 2, 3].map((i) => '<i' + (i === n ? ' class="on"' : '') + '></i>').join('') + '</div>';
+  }
+
+  function visite(rejouer) {
+    if (rejouer) App.go('#/today');
+    setTimeout(etapeVille, rejouer ? 350 : 0);
+  }
+
+  function etapeVille() {
+    let suite = false;
+    const p = Store.get('place', null);
+    UI.openSheet('<div class="mbody visite">' + points(1) +
+      '<span class="visite-ill">' + Icon('location', 30) + '</span>' +
+      '<h2>Bienvenue dans EVER</h2>' +
+      '<p class="mdesc">Une app pour décider vite : quoi boire, manger, faire, regarder, offrir et porter. ' +
+        'D\'abord, où es-tu\u00a0? La météo, les idées de sortie et ta tenue du jour en dépendent.</p>' +
+      (p ? '<p class="visite-deja">' + Icon('check', 15) + UI.esc(p.name) + '</p>' : '') +
+      '<button class="btn primary block lg" data-ville>' + Icon('location', 17) + (p ? 'Changer de ville' : 'Choisir ma ville') + '</button>' +
+      '<button class="btn ghost block" data-suite>' + (p ? 'Continuer' : 'Plus tard') + '</button>' +
+      '</div>', {
+      racine: true,
+      onClose: () => { if (!suite) fini(); },
+      onMount: (sh) => {
+        sh.querySelector('[data-ville]').onclick = () => {
+          suite = true;
+          UI.closeSheet();
+          const apres = () => { if (root && actif) { render(); meteo(); } setTimeout(etapeGouts, 250); };
+          if (global.Activities && Activities.lieu) {
+            /* Si le choix est abandonné, la visite continue quand même. */
+            let fait = false;
+            const fin = () => { if (fait) return; fait = true; apres(); };
+            setTimeout(() => {
+              Activities.lieu(async () => fin());
+              const off = Store.on('sheet:fermee', () => { off(); setTimeout(() => { if (!document.querySelector('#ov.on')) fin(); }, 120); });
+            }, 220);
+          } else apres();
+        };
+        sh.querySelector('[data-suite]').onclick = () => { suite = true; UI.closeSheet(); setTimeout(etapeGouts, 250); };
+      }
+    });
+  }
+
+  function etapeGouts() {
+    let suite = false;
+    const deja = new Set(Store.get('interets', []));
+    UI.openSheet('<div class="mbody visite">' + points(2) +
+      '<span class="visite-ill">' + Icon('sparkle', 30) + '</span>' +
+      '<h2>Ce qui t\'intéresse</h2>' +
+      '<p class="mdesc">Touche ce qui te parle : EVER mettra ces écrans et ces sujets en premier. Rien n\'est caché, tout reste à un toucher.</p>' +
+      '<div class="visite-puces" role="group" aria-label="Centres d\'intérêt">' + INTERETS.map((i) =>
+        '<button type="button" class="chip' + (deja.has(i.id) ? ' on' : '') + '" aria-pressed="' + deja.has(i.id) + '" data-i="' + i.id + '">' +
+        UI.esc(i.nom) + '</button>').join('') + '</div>' +
+      '<button class="btn primary block lg" data-suite>Continuer</button>' +
+      '<button class="btn ghost block" data-passer>Passer</button>' +
+      '</div>', {
+      racine: true,
+      onClose: () => { if (!suite) fini(); },
+      onMount: (sh) => {
+        sh.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => {
+          const on = !b.classList.contains('on');
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', String(on));
+          UI.haptic('select');
+        });
+        sh.querySelector('[data-suite]').onclick = () => {
+          const ids = Array.from(sh.querySelectorAll('[data-i].on')).map((b) => b.dataset.i);
+          appliquerGouts(ids);
+          suite = true; UI.closeSheet(); setTimeout(etapeBarre, 300);
+        };
+        sh.querySelector('[data-passer]').onclick = () => { suite = true; UI.closeSheet(); setTimeout(etapeBarre, 300); };
+      }
+    });
+  }
+
+  /* Les goûts réordonnent, ils ne masquent rien : le premier segment
+     choisi devient celui d'ouverture de son univers, et les sections
+     du brief qui en parlent remontent. */
+  function appliquerGouts(ids) {
+    Store.set('interets', ids);
+    const choisis = INTERETS.filter((i) => ids.indexOf(i.id) >= 0);
+    const vus = {};
+    choisis.forEach((i) => {
+      if (!i.univ || vus[i.univ]) return;
+      vus[i.univ] = true;
+      Store.set('dernier.' + i.univ, i.seg);
+    });
+    if (global.Brief && Brief.config && Brief.setConfig) {
+      try {
+        const ordre = Brief.config().ordre.slice();
+        const devant = [];
+        choisis.forEach((i) => (i.brief || []).forEach((b) => { if (devant.indexOf(b) < 0 && ordre.indexOf(b) >= 0) devant.push(b); }));
+        if (devant.length) Brief.setConfig({ ordre: devant.concat(ordre.filter((x) => devant.indexOf(x) < 0)) });
+      } catch (e) { console.error(e); }
+    }
+  }
+
+  /* Étape 3 : des bulles de verre au-dessus de la barre du bas. */
+  function etapeBarre() {
+    const BULLES = [
+      ['today',  'Aujourd\'hui', 'Ta journée en un coup d\'œil : gestes, tenue, bilan, brief.'],
+      ['manger', 'Manger', 'Recettes, café, bar et l\'idée du repas.'],
+      ['sortir', 'Sortir', 'Idées de sortie, ta ville, films et cadeaux.'],
+      ['style',  'Style', 'Tes tenues et ta penderie.'],
+      ['forme',  'Forme', 'Ton journal alimentaire et ta santé.'],
+      ['moi',    'Moi', 'Ton compte, tes réglages et le thème. Quand tu veux.']
+    ];
+    const ov = document.createElement('div');
+    ov.className = 'visite-barre';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', 'Présentation de la barre');
+    document.body.appendChild(ov);
+    let i = 0;
+    const fermer = () => {
+      ov.classList.remove('on');
+      document.querySelectorAll('.visite-cible').forEach((x) => x.classList.remove('visite-cible'));
+      setTimeout(() => ov.remove(), 260);
+      document.removeEventListener('keydown', clavier);
+      fini();
+    };
+    const clavier = (e) => { if (e.key === 'Escape') fermer(); };
+    document.addEventListener('keydown', clavier);
+    const montrer = () => {
+      const [id, nom, texte] = BULLES[i];
+      const cible = id === 'moi' ? document.getElementById('btnAccount') : document.querySelector('#tabbar [data-tab="' + id + '"]');
+      document.querySelectorAll('.visite-cible').forEach((x) => x.classList.remove('visite-cible'));
+      if (!cible) { suivant(); return; }
+      cible.classList.add('visite-cible');
+      const r = cible.getBoundingClientRect();
+      const dernier = i === BULLES.length - 1;
+      ov.innerHTML = '<div class="visite-bulle' + (id === 'moi' ? ' en-haut' : '') + '" role="document">' +
+        '<b>' + UI.esc(nom) + '</b><p>' + UI.esc(texte) + '</p>' +
+        (i === 0 ? '<p class="visite-astuce">Astuce : un appui long sur une icône affiche son nom.</p>' : '') +
+        '<div class="visite-bas"><span class="visite-n">' + (i + 1) + ' / ' + BULLES.length + '</span>' +
+          (dernier ? '' : '<button class="btn ghost sm" data-fin>Passer</button>') +
+          '<button class="btn primary sm" data-suiv>' + (dernier ? 'C\'est parti' : 'Suivant') + '</button></div>' +
+        '<i class="visite-pointe" aria-hidden="true"></i></div>';
+      const bulle = ov.querySelector('.visite-bulle');
+      const larg = Math.min(300, innerWidth - 32);
+      const cx = r.left + r.width / 2;
+      const gauche = Math.max(16, Math.min(innerWidth - 16 - larg, cx - larg / 2));
+      bulle.style.width = larg + 'px';
+      bulle.style.left = gauche + 'px';
+      bulle.style.setProperty('--pointe', (cx - gauche) + 'px');
+      if (id === 'moi') bulle.style.top = (r.bottom + 14) + 'px';
+      else bulle.style.bottom = (innerHeight - r.top + 14) + 'px';
+      ov.querySelector('[data-suiv]').onclick = (e) => { e.stopPropagation(); suivant(); };
+      const f = ov.querySelector('[data-fin]');
+      if (f) f.onclick = (e) => { e.stopPropagation(); fermer(); };
+      try { ov.querySelector('[data-suiv]').focus({ preventScroll: true }); } catch (e) {}
+      UI.haptic('select');
+    };
+    const suivant = () => { i++; if (i >= BULLES.length) fermer(); else montrer(); };
+    ov.onclick = (e) => { if (e.target === ov) suivant(); };
+    requestAnimationFrame(() => { ov.classList.add('on'); montrer(); });
+  }
+
   App.register('today', { mount: mount, unmount: unmount });
-  global.Today = { mount };
+  global.Today = { mount, visite: (rejouer) => visite(rejouer) };
 })(window);

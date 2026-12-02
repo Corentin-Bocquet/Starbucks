@@ -6,14 +6,29 @@
 
   let root = null, focus = null;
 
+  /* Moi range chaque section sur sa propre ligne : la route
+     #/moi/reglages/<section> n'affiche donc QUE cette section, avec
+     son nom dans la barre du haut. #/moi/reglages seule montre tout. */
+  const TITRES = {
+    compte: 'Compte', ia: 'Intelligence artificielle', brief: 'Brief du jour', objectifs: 'Objectifs',
+    nutrition: 'Importer et exporter', apparence: 'Apparence', donnees: 'Mes données', apropos: 'À propos'
+  };
+
   function mount(el, rest) {
     root = el;
-    focus = rest && rest[0];
+    focus = rest && TITRES[rest[0]] ? rest[0] : null;
     render();
-    if (focus) {
-      const t = root.querySelector('[data-sec="' + focus + '"]');
-      if (t) setTimeout(() => t.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
-    }
+  }
+
+  function filtrer() {
+    if (!focus) return;
+    const garde = root.querySelector('[data-sec="' + focus + '"]');
+    if (!garde) return;
+    root.querySelectorAll('[data-sec]').forEach((x) => { if (x !== garde) x.remove(); });
+    garde.classList.add('seule');
+    const tete = garde.querySelector(':scope > .sechead');
+    if (tete) tete.remove();
+    if (global.App && App.setTitle) App.setTitle(TITRES[focus]);
   }
 
   function render() {
@@ -31,21 +46,21 @@
                 '<span class="tx"><b>' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || 'Connecté') + '</b>' +
                 '<small>' + UI.esc(u.email) + '</small></span>' +
                 '<span class="rt">' + (Store.get('avatar', null) || Store.get('avatarUrl', null) ? 'Changer' : 'Ajouter une photo') + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="pseudo">' + art3d('personne') +
+              '<button class="rowitem" data-act="pseudo">' + ico('user') +
                 '<span class="tx"><b>Pseudo</b></span>' +
                 '<span class="rt">' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || '–') + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="sync">' + art3d('sync') +
+              '<button class="rowitem" data-act="sync">' + ico('sync') +
                 '<span class="tx"><b>Synchroniser maintenant</b><small>' + lastSync() + '</small></span>' +
                 '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="signout">' + art3d('sortie') +
+              '<button class="rowitem" data-act="signout">' + ico('logout') +
                 '<span class="tx"><b>Se déconnecter</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
             '</div>'
           : Cloud.configured()
             ? '<div class="list">' +
-                '<button class="rowitem" data-act="login">' + art3d('cle') +
+                '<button class="rowitem" data-act="login">' + ico('key') +
                   '<span class="tx"><b>Se connecter</b><small>Retrouver ses données partout</small></span>' +
                   '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-                '<button class="rowitem" data-act="signup">' + art3d('personne') +
+                '<button class="rowitem" data-act="signup">' + ico('user') +
                   '<span class="tx"><b>Créer un compte</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
               '</div>'
             : '<div class="banner" style="margin-bottom:10px">' + Icon('info', 18) +
@@ -64,7 +79,7 @@
           '<button class="rowitem" data-act="gemini"><span class="ic marque">' + Icon.marque('gemini', 21) + '</span>' +
             '<span class="tx"><b>Clé Gemini</b><small>' + etatIA() + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="tmdb">' + art3d('clap') +
+          '<button class="rowitem" data-act="tmdb">' + ico('film') +
             '<span class="tx"><b>Clé TMDB</b><small>' + (Store.get('tmdbKey', '') ? 'Configurée' : 'Facultative, pour les affiches de films') + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
           '<button class="rowitem" data-act="google"><span class="ic marque">' + Icon.marque('gcal', 21) + '</span>' +
@@ -74,7 +89,7 @@
              toutes les cartes. Les photos restent plus parlantes,
              mais les 33 fichiers sont toujours la : l'interrupteur
              permet de comparer sans rien reinstaller. */
-          '<button class="rowitem" data-act="ic3d">' + art3d('etoile') +
+          '<button class="rowitem" data-act="ic3d">' + ico('sparkle') +
             '<span class="tx"><b>Icônes 3D sur les cartes</b><small>' +
             (Store.get('icones3d', true)
               ? 'Activées · les cartes montrent les icônes en verre'
@@ -86,17 +101,17 @@
           '<button class="rowitem" data-act="portrait">' +
             (Store.get('portraitPhotoUrl', null)
               ? '<span class="ic photo"><img src="' + UI.attr(Store.get('portraitPhotoUrl')) + '" alt=""></span>'
-              : '<span class="ic">' + Icon('user', 17) + '</span>') +
+              : ico('user')) +
             '<span class="tx"><b>Ma photo</b><small>' +
             (Store.get('portraitPhoto', null) || Store.get('portraitPhotoUrl', null)
               ? 'Enregistrée'
               : 'Pour « Me voir avec » dans les tenues') + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="diag">' + art3d('eclair') +
+          '<button class="rowitem" data-act="diag">' + ico('bolt') +
             '<span class="tx"><b>Tester l\'IA</b><small>' +
             (AI.currentModel() ? 'Modèle actif : ' + UI.esc(AI.currentModel()) : "Vérifie que l'IA répond") +
             '</small></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="clearcache">' + art3d('refaire') +
+          '<button class="rowitem" data-act="clearcache">' + ico('refresh') +
             '<span class="tx"><b>Vider le cache des réponses IA</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
       '</div>' +
@@ -118,10 +133,10 @@
       '<div class="section" data-sec="nutrition">' +
         '<div class="sechead"><h2 style="font-size:16px">Importer et exporter</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="mfpImport">' + art3d('carte') +
+          '<button class="rowitem" data-act="mfpImport">' + ico('upload') +
             '<span class="tx"><b>Importer un export MyFitnessPal</b><small>Fichier CSV</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="mfpExport">' + art3d('livre') +
+          '<button class="rowitem" data-act="mfpExport">' + ico('download') +
             '<span class="tx"><b>Exporter mon journal</b><small>CSV compatible</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
@@ -137,13 +152,13 @@
         '<div class="seg full">' + [['apple', 'Plans'], ['google', 'Google Maps']].map((t) =>
           '<button data-maps="' + t[0] + '" class="' + (Store.get('mapsProvider', 'apple') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div></div>' +
         '<div class="list" style="margin-top:10px">' +
-          '<button class="rowitem" data-act="haptics">' + art3d('eclair') +
+          '<button class="rowitem" data-act="haptics">' + ico('pulse') +
             '<span class="tx"><b>Vibrations</b><small>Retour au toucher sur iPhone</small></span>' +
             '<span class="switch ' + (Store.get('haptics', true) ? 'on' : '') + '"></span></button>' +
-          '<button class="rowitem" data-act="sound">' + art3d('etoile') +
+          '<button class="rowitem" data-act="sound">' + ico('bell') +
             '<span class="tx"><b>Sons</b><small>Coupés par défaut</small></span>' +
             '<span class="switch ' + (Store.get('sound', false) ? 'on' : '') + '"></span></button>' +
-          '<button class="rowitem" data-act="weather">' + art3d('goutte') +
+          '<button class="rowitem" data-act="weather">' + ico('rain') +
             '<span class="tx"><b>Tenir compte de la météo</b></span>' +
             '<span class="switch ' + (Store.get('useWeather', true) ? 'on' : '') + '"></span></button>' +
         '</div>' +
@@ -153,12 +168,12 @@
       '<div class="section" data-sec="donnees">' +
         '<div class="sechead"><h2 style="font-size:16px">Mes données</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="export">' + art3d('carte') +
+          '<button class="rowitem" data-act="export">' + ico('download') +
             '<span class="tx"><b>Tout exporter</b><small>' + Math.round(Store.usage() / 1024) + ' Ko en local</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="import">' + art3d('livre') +
+          '<button class="rowitem" data-act="import">' + ico('upload') +
             '<span class="tx"><b>Importer une sauvegarde</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="wipe">' + art3d('corbeille') +
+          '<button class="rowitem" data-act="wipe">' + ico('trash') +
             '<span class="tx"><b>Tout effacer</b><small>Définitif sur cet appareil</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
@@ -181,6 +196,7 @@
       '</div>' +
       '</div>';
 
+    filtrer();
     bind();
     Photos.hydrate(root);
   }
@@ -195,16 +211,16 @@
     return '<div class="section" data-sec="brief">' +
       '<div class="sechead"><h2 style="font-size:16px">Brief du jour</h2></div>' +
       '<div class="list">' +
-        '<button class="rowitem" data-act="briefSections"><span class="ic">' + Icon('list', 17) + '</span>' +
+        '<button class="rowitem" data-act="briefSections">' + ico('list') +
           '<span class="tx"><b>Sections et ordre</b><small>' + nOn + ' sur ' + c.ordre.length + ' affichées</small></span>' +
           '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-        '<button class="rowitem" data-act="briefDomaines"><span class="ic">' + Icon('book', 17) + '</span>' +
+        '<button class="rowitem" data-act="briefDomaines">' + ico('book') +
           '<span class="tx"><b>Leçon du jour</b><small>' + UI.esc(doms.length === Brief.DOMAINES.length ? 'Les 5 domaines, à tour de rôle' : doms.join(', ')) + '</small></span>' +
           '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-        '<button class="rowitem" data-act="briefImport"><span class="ic">' + Icon('upload', 17) + '</span>' +
+        '<button class="rowitem" data-act="briefImport">' + ico('upload') +
           '<span class="tx"><b>Sujets déjà vus</b><small>Importer une liste pour ne pas les revoir</small></span>' +
           '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-        '<button class="rowitem" data-act="briefOubli"><span class="ic">' + Icon('refresh', 17) + '</span>' +
+        '<button class="rowitem" data-act="briefOubli">' + ico('refresh') +
           '<span class="tx"><b>Réinitialiser l\'anti-répétition</b><small>' +
             (nVus ? nVus + ' sujet' + (nVus > 1 ? 's' : '') + ' en mémoire' : 'Aucun sujet en mémoire') + '</small></span>' +
           '<span class="rt">' + Icon('next', 15) + '</span></button>' +
@@ -218,15 +234,15 @@
     const u = Cloud.ready() ? Cloud.user() : null;
     const initiale = u ? ((u.user_metadata && u.user_metadata.pseudo) || u.email || '?').charAt(0).toUpperCase() : '?';
     const s = size || 38;
-    return '<span class="ic" style="position:relative;width:' + s + 'px;height:' + s + 'px;border-radius:50%;overflow:hidden;' +
-      'background:var(--accent);color:#fff;font-weight:800;font-size:' + Math.round(s * 0.42) + 'px">' +
+    return '<span class="ic neutre" style="position:relative;width:' + s + 'px;height:' + s + 'px;border-radius:50%;overflow:hidden;' +
+      'font-weight:800;font-size:' + Math.round(s * 0.42) + 'px">' +
       UI.esc(initiale) +
       ((id || url) ? Photos.img({ photo: id, photoUrl: url }, 'photo',
         'position:absolute;inset:0;width:100%;height:100%;object-fit:cover') : '') +
       '</span>';
   }
 
-  const row = (ic, k, v, act) => '<button class="rowitem" data-act="' + act + '"><span class="ic">' + Icon(ic, 17) + '</span>' +
+  const row = (ic, k, v, act) => '<button class="rowitem" data-act="' + act + '">' + ico(ic) +
     '<span class="tx"><b>' + UI.esc(k) + '</b></span><span class="rt">' + UI.esc(v) + Icon('next', 15) + '</span></button>';
   const mask = (k) => k.slice(0, 6) + '…' + k.slice(-4);
   const lastSync = () => { const t = Store.get('_lastSync', 0); return t ? 'Dernière fois ' + UI.fmt.dateShort(t) + ' à ' + UI.fmt.time(t) : 'Jamais'; };
@@ -247,7 +263,10 @@
 
   /* Une illustration 3D a la place de l'icone de trait : une icone
      bleue sur un fond bleu ne se voit pas, un objet dessine si. */
-  const art3d = (nom) => '<span class="ic art">' + Anime.art(nom, 30) + '</span>';
+  /* Des icônes de trait sur du verre neutre, comme dans Moi : les
+     illustrations 3D en couleur faisaient de chaque ligne de
+     réglage un petit univers, ce que la navigation ne doit pas être. */
+  const ico = (nom) => '<span class="ic neutre">' + Icon(nom, 17) + '</span>';
 
   const acts = {
     /* --- Ma photo, pour « Me voir avec » --- */

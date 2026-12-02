@@ -29,8 +29,11 @@
     { id: 'sport',      label: 'Mon sport',          icon: 'dumbbell', accent: 'health' },
     { id: 'moi',        label: 'Moi',                icon: 'user',     accent: 'neutre' },
     { id: 'stats',      label: 'Progression',        icon: 'trophy',   accent: 'brand' },
-    { id: 'profiles',   label: 'Partage et listes',  icon: 'users',    accent: 'brand' },
-    { id: 'settings',   label: 'Réglages',           icon: 'settings', accent: 'brand' }
+    /* Partage et Réglages vivent dans Moi : du verre neutre, sans
+       la couleur de la marque (un trait rouge ou cyan devant chaque
+       titre de section se lisait comme une couleur de navigation). */
+    { id: 'profiles',   label: 'Partage et listes',  icon: 'users',    accent: 'neutre' },
+    { id: 'settings',   label: 'Réglages',           icon: 'settings', accent: 'neutre' }
   ];
   const dest = (id) => DEST.find((d) => d.id === id) || null;
 
@@ -526,25 +529,30 @@
   /* ============================================================
      Recherche globale (la loupe)
 
-     Elle reprend la recherche de l'ancien hub, élargie : les
-     pages, les segments et les rubriques de Moi, avec les mots
-     qu'on tape vraiment (« muscu », « bons plans »...). Un
-     résultat ouvre toujours l'écran propriétaire.
+     Deux sortes de résultats, triés ensemble par pertinence :
+       - les pages, les segments et les rubriques de Moi, avec les
+         mots qu'on tape vraiment (« muscu », « bons plans »...) ;
+       - le contenu de chaque univers : boissons du Café, cocktails
+         du Bar, recettes, plats de Délices, idées de sortie,
+         adresses, films, proches, tenues, vêtements, aliments.
+     Sans accents, groupés par univers avec son icône. Un résultat
+     ouvre toujours l'écran propriétaire (et la fiche quand le
+     module sait l'ouvrir), jamais une copie.
      ============================================================ */
   const PAGES = [
     { t: 'Aujourd\'hui', g: 'today', h: '#/today', m: 'accueil gestes eau humeur bilan meteo tenue du jour' },
     { t: 'Recettes', g: 'manger', h: '#/manger/recettes', m: 'cuisine plats recette famille marmiton' },
-    { t: 'Café', g: 'manger', h: '#/manger/cafe', m: 'starbucks boisson latte frappuccino cappuccino the' },
+    { t: 'Café', g: 'manger', h: '#/manger/cafe', m: 'starbucks boisson boissons frappuccino cappuccino the' },
     { t: 'Bar', g: 'manger', h: '#/manger/bar', m: 'cocktail cocktails alcool apero aperitif mon bar' },
     { t: 'Délices', g: 'manger', h: '#/manger/delices', m: 'aliments qu est ce qu on mange roue plats envies' },
     { t: 'Idées', g: 'sortir', h: '#/sortir/idees', m: 'activites activite sortie que faire roue surprends moi trois idees' },
-    { t: 'Ville', g: 'sortir', h: '#/sortir/ville', m: 'guide bons plans bon plan evenements adresses quartier' },
+    { t: 'Ville', g: 'sortir', h: '#/sortir/ville', m: 'guide bons plans bon plan evenements quartier' },
     { t: 'Films', g: 'sortir', h: '#/sortir/films', m: 'series serie cinema netflix regarder ma liste' },
     { t: 'Cadeaux', g: 'sortir', h: '#/sortir/cadeaux', m: 'proches anniversaire offrir idee cadeau pour qui' },
     { t: 'Tenues', g: 'style', h: '#/style/tenues', m: 'tenue du jour look mood habiller' },
     { t: 'Penderie', g: 'style', h: '#/style/penderie', m: 'vetements garde robe habits' },
     { t: 'Alimentation', g: 'forme', h: '#/forme/alimentation', m: 'repas calories kcal journal macros proteines eau scan code barres' },
-    { t: 'Santé', g: 'forme', h: '#/forme/sante', m: 'sommeil pas poids coeur bilan apple sante tendances' },
+    { t: 'Santé', g: 'forme', h: '#/forme/sante', m: 'sommeil pas poids coeur bilan apple sante tendances humeur' },
     { t: 'Mon sport', g: 'forme', h: '#/forme/sante/sport', m: 'sport muscu musculation seance seances entrainement course' },
     { t: 'Moi', g: 'moi', h: '#/moi', m: 'compte profil avatar' },
     { t: 'Progression', g: 'moi', h: '#/moi/paliers', m: 'paliers stats xp quetes ligue badges six tasses rang' },
@@ -556,81 +564,313 @@
     { t: 'Objectifs', g: 'moi', h: '#/moi/reglages/objectifs', m: 'objectif calories proteines pas sommeil' },
     { t: 'Importer et exporter', g: 'moi', h: '#/moi/reglages/nutrition', m: 'myfitnesspal csv import export' },
     { t: 'Apparence', g: 'moi', h: '#/moi/reglages/apparence', m: 'theme sombre clair cartes plans vibrations sons meteo' },
-    { t: 'Mes données', g: 'moi', h: '#/moi/reglages/donnees', m: 'sauvegarde exporter importer effacer tout effacer' }
+    { t: 'Mes données', g: 'moi', h: '#/moi/reglages/donnees', m: 'sauvegarde exporter importer effacer tout effacer' },
+    { t: 'Découvrir EVER', g: 'moi', fn: () => { if (global.Today && Today.visite) Today.visite(true); }, m: 'presentation visite aide tutoriel premier lancement' }
   ];
-  const sansAccent = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const sansAccent = (s) => String(s || '').replace(/œ/g, 'oe').replace(/æ/g, 'ae')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').trim();
 
-  function chercher(q) {
-    const mots = sansAccent(q).split(' ').filter(Boolean);
+  /* Attend qu'un élément apparaisse (le module vient d'être monté),
+     puis agit dessus ; sinon, le plan B. */
+  function quandPret(trouver, faire, sinon, max) {
+    const t0 = Date.now();
+    const tour = () => {
+      let el = null;
+      try { el = trouver(); } catch (e) { el = null; }
+      if (el) { try { faire(el); } catch (e) { console.error(e); } return; }
+      if (Date.now() - t0 > (max || 1600)) { if (sinon) { try { sinon(); } catch (e) { console.error(e); } } return; }
+      setTimeout(tour, 90);
+    };
+    setTimeout(tour, 140);
+  }
+  const vue = () => document.querySelector('.view.on');
+  const parId = (attr, id) => '[' + attr + '="' + (global.CSS && CSS.escape ? CSS.escape(String(id)) : String(id)) + '"]';
+  /* Ouvre la page, puis la fiche : par la fonction du module si elle
+     existe, sinon en touchant sa carte, sinon la page reste ouverte
+     avec sa recherche préremplie quand elle en a une. */
+  function ouvrirDans(hash, o) {
+    go(hash);
+    if (o.fn) { setTimeout(() => { try { o.fn(); } catch (e) { console.error(e); } }, 160); return; }
+    if (o.chaine) toucherEnChaine(o.chaine);
+  }
+  /* Touche une suite d'éléments : la carte dans la page, puis, si la
+     page range ses fiches dans une feuille (une catégorie), la carte
+     dans la feuille. Chaque maillon : { sel, dans: 'vue' | 'feuille' }.
+     Un maillon introuvable arrête simplement la suite. */
+  function toucherEnChaine(chaine) {
+    if (!chaine.length) return;
+    const m = chaine[0];
+    quandPret(() => {
+      const zone = m.dans === 'feuille' ? document.querySelector('#ov.on #sheet') : vue();
+      return zone && zone.querySelector(m.sel);
+    }, (el) => {
+      if (m.dans !== 'feuille') el.scrollIntoView({ block: 'center' });
+      el.click();
+      toucherEnChaine(chaine.slice(1));
+    }, m.sinon || null);
+  }
+  /* Un module peut exposer une de ces fonctions : la loupe s'en sert
+     pour ouvrir la fiche directement. */
+  function fonction(mod, noms) {
+    const M = global[mod];
+    if (!M) return null;
+    for (const n of noms) if (typeof M[n] === 'function') return M[n];
+    return null;
+  }
+  function codexPrerempli(nom) {
+    const q = document.getElementById('codexQ');
+    if (!q) return;
+    q.value = nom;
+    q.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  const CODEX = [
+    { tab: 'sb', seg: 'cafe', icon: 'coffee', type: 'Café',
+      sous: (d) => 'Café' + (d.kcal ? ' · ' + d.kcal + ' kcal' : '') },
+    { tab: 'ck', seg: 'bar', icon: 'glass', type: 'Cocktail',
+      sous: (d) => 'Cocktail' + (d.abv && /\d/.test(d.abv) ? ' · ' + d.abv : '') },
+    { tab: 'mm', seg: 'recettes', icon: 'pot', type: 'Recette',
+      sous: (d) => 'Recette' + (d.temps && /\d/.test(d.temps) ? ' · ' + d.temps : '') }
+  ];
+
+  /* L'index du contenu, refait à chaque ouverture de la loupe : il
+     suit ce qu'on vient d'ajouter, sans rien mémoriser. */
+  function indexContenu() {
+    const L = [];
+    const ajouter = (g, icon, t, sous, mots, ouvrir) => {
+      if (!t) return;
+      L.push({ g: g, icon: icon, t: String(t), sous: sous, k: sansAccent(t), m: sansAccent(mots || ''), ouvrir: ouvrir });
+    };
+    const lire = (f) => { try { return f() || []; } catch (e) { return []; } };
+
+    /* Manger : Café, Bar, Recettes (le Codex), puis Délices. */
+    CODEX.forEach((c) => {
+      const crees = lire(() => global.Codex && Codex.creations ? Codex.creations(c.tab) : []);
+      const base = lire(() => (typeof DATA !== 'undefined' && DATA[c.tab]) ? DATA[c.tab]() : []);
+      crees.concat(base).forEach((d) => {
+        if (!d || !d.nom) return;
+        ajouter('manger', c.icon, d.nom, c.sous(d), (d.tag || []).join(' ') + ' ' + c.type, () => {
+          const f = fonction('Codex', ['ouvrir', 'ouvrirFiche', 'openIt']);
+          ouvrirDans('#/manger/' + c.seg, f ? { fn: () => f(d.id, c.tab) } : {
+            fn: () => {
+              codexPrerempli(d.nom);
+              quandPret(() => document.querySelector('#codexApp ' + parId('data-id', d.id)),
+                (el) => { el.scrollIntoView({ block: 'center' }); el.click(); });
+            }
+          });
+        });
+      });
+    });
+    lire(() => Store.all('foods')).forEach((f) => {
+      ajouter('manger', 'fork', f.nom, 'Délices', f.cat, () => {
+        const o = fonction('FoodRoulette', ['ouvrir', 'ouvrirFiche']);
+        ouvrirDans('#/manger/delices', o ? { fn: () => o(f.id) } : {});
+      });
+    });
+
+    /* Sortir : idées, adresses, films, proches. */
+    const ici = String(lire(() => global.Activities && Activities.citySlug && global.Ctx ? Activities.citySlug(Ctx.place().name) : '') || '');
+    lire(() => Store.all('activities')).forEach((a) => {
+      /* Une idée d'une autre ville le dit dans sa ligne grise. */
+      const ville = a.city && a.city !== ici ? String(a.city).replace(/-/g, ' ') : '';
+      ajouter('sortir', 'activity', a.nom, 'Idée de sortie' + (ville ? ' · ' + ville.replace(/(^|\s)\S/g, (x) => x.toUpperCase()) : ''),
+        [a.kind, a.cat, ville, (a.tags || []).join ? (a.tags || []).join(' ') : ''].join(' '), () => {
+          const o = fonction('Activities', ['ouvrir', 'ouvrirFiche', 'fiche']);
+          ouvrirDans('#/sortir/idees', o ? { fn: () => o(a.id) } : {});
+        });
+    });
+    lire(() => Store.all('places')).forEach((p) => {
+      ajouter('sortir', 'pin', p.nom, 'Adresse' + (p.kind ? ' · ' + p.kind : ''), [p.kind, p.adresse, p.city].join(' '), () => {
+        const o = fonction('Activities', ['ficheLieu', 'ouvrirLieu']);
+        if (o) { ouvrirDans('#/sortir/idees', { fn: () => o(p.id) }); return; }
+        const liste = fonction('Activities', ['adresses']);
+        ouvrirDans('#/sortir/idees', liste ? { fn: () => {
+          liste();
+          quandPret(() => document.querySelector('#sheet ' + parId('data-kart', p.id)), (el) => el.click());
+        } } : {});
+      });
+    });
+    lire(() => Store.all('media')).forEach((m) => {
+      const nom = m.titre || m.nom;
+      ajouter('sortir', 'film', nom, (m.type === 'serie' ? 'Série' : 'Film') + (m.annee ? ' · ' + m.annee : ''),
+        [m.type === 'serie' ? 'serie' : 'film', (m.genres || []).join ? (m.genres || []).join(' ') : ''].join(' '), () => {
+          const o = fonction('Media', ['ouvrir', 'ouvrirFiche']);
+          ouvrirDans('#/sortir/films', o ? { fn: () => o(m.id) } : { chaine: [{ sel: parId('data-m', m.id) }] });
+        });
+    });
+    lire(() => Store.all('people')).forEach((p) => {
+      ajouter('sortir', 'gift', p.nom, 'Proche' + (p.relation ? ' · ' + p.relation : ''), 'proche cadeau ' + (p.relation || ''),
+        () => go('#/sortir/cadeaux/' + encodeURIComponent(p.id)));
+    });
+
+    /* Style : tenues et vêtements. */
+    const moods = (global.SEED && SEED.MOODS) || [];
+    lire(() => Store.all('outfits')).forEach((o) => {
+      const ms = (o.moods || (o.mood ? [o.mood] : [])).map((id) => (moods.find((x) => x.id === id) || {}).nom).filter(Boolean);
+      ajouter('style', 'shirt', o.nom || ms[0] || 'Tenue', 'Tenue' + (ms.length ? ' · ' + ms.slice(0, 2).join(', ') : ''),
+        'tenue ' + ms.join(' ') + ' ' + (o.saisons || []).join(' '), () => {
+          const f = fonction('Outfits', ['ouvrirTenue', 'ouvrir']);
+          ouvrirDans('#/style/tenues', f ? { fn: () => f(o.id) } : { chaine: [{ sel: parId('data-outfit', o.id) + ',' + parId('data-o', o.id) }] });
+        });
+    });
+    const SLOTS = { haut: 'Haut', bas: 'Bas', chaussures: 'Chaussures', veste: 'Veste', accessoire: 'Accessoire' };
+    lire(() => Store.all('garments')).forEach((g) => {
+      ajouter('style', 'shirt', g.nom, 'Vêtement' + (SLOTS[g.slot] ? ' · ' + SLOTS[g.slot] : ''),
+        'vetement ' + (g.slot || '') + ' ' + (g.matiere || '') + ' ' + (g.marque || ''), () => {
+          const f = fonction('Outfits', ['ouvrirPiece', 'ouvrirVetement']);
+          /* La penderie range les pièces par catégorie : la carte de
+             la pièce si elle est dans la page, sinon sa catégorie
+             puis la pièce dans la feuille qui s'ouvre. */
+          ouvrirDans('#/style/penderie', f ? { fn: () => f(g.id) } : { chaine: [{
+            sel: parId('data-kart', g.id) + ',' + parId('data-cat', g.slot || ''),
+            dans: 'vue'
+          }, { sel: parId('data-kart', g.id), dans: 'feuille' }] });
+        });
+    });
+
+    /* Forme : la table des aliments, qui ouvre l'ajout au journal
+       avec le nom déjà tapé. */
+    lire(() => global.ALIMENTS ? ALIMENTS.TABLE : []).forEach((a) => {
+      ajouter('forme', 'apple', a.nom, 'Aliment · ' + Math.round(a.kcal100) + ' kcal pour 100 ' + (a.base || 'g'), (a.catNom || '') + ' aliment', () => {
+        ouvrirDans('#/forme/alimentation', { fn: () => {
+          if (!global.Food || !Food.ajouter) return;
+          Food.ajouter('search');
+          quandPret(() => document.querySelector('#sheet [data-q]'), (q) => {
+            q.value = a.nom;
+            q.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        } });
+      });
+    });
+    return L;
+  }
+
+  /* La note d'un résultat. Chaque mot tapé doit se retrouver : au
+     début du titre (le mieux), au début d'un de ses mots, dedans,
+     puis dans les mots-clés (début de mot, ou dedans à partir de
+     4 lettres, pour que « lat » ne remonte pas « musculation »). */
+  function noter(k, m, mots, phrase) {
+    const motsT = k.split(' ');
+    const motsM = m ? m.split(' ') : [];
+    let score = 0;
+    for (const w of mots) {
+      let s = 0;
+      if (k.indexOf(w) === 0) s = 100;
+      else if (motsT.some((x) => x.indexOf(w) === 0)) s = 80;
+      else if (w.length >= 3 && k.indexOf(w) > 0) s = 50;
+      else if (motsM.some((x) => x.indexOf(w) === 0)) s = 40;
+      else if (w.length >= 4 && m.indexOf(w) >= 0) s = 20;
+      if (!s) return 0;
+      score += s;
+    }
+    if (k === phrase) score += 80;
+    else if (mots.length > 1 && (k + ' ' + m).indexOf(phrase) >= 0) score += 50;
+    /* À note égale, un titre court (« Mojito ») passe avant un long. */
+    return score - Math.min(12, k.length / 5);
+  }
+
+  function chercher(q, contenu) {
+    const phrase = sansAccent(q);
+    const mots = phrase.split(' ').filter(Boolean);
     if (!mots.length) return [];
-    return PAGES.map((p) => {
-      const t = sansAccent(p.t), m = sansAccent(p.m), tm = (t + ' ' + m).split(' ');
-      let score = 0;
-      for (const w of mots) {
-        let s = 0;
-        if (t.indexOf(w) === 0) s = 100;
-        else if (t.indexOf(w) > 0) s = 80;
-        else if (tm.some((x) => x.indexOf(w) === 0)) s = 60;
-        else if (m.indexOf(w) >= 0) s = 40;
-        if (!s) return null;
-        score += s;
-      }
-      /* Une expression entière (« bons plans ») passe devant. */
-      if (mots.length > 1 && (t + ' ' + m).indexOf(mots.join(' ')) >= 0) score += 50;
-      return { p: p, score: score };
-    }).filter(Boolean).sort((a, b) => b.score - a.score).map((x) => x.p);
+    const res = [];
+    PAGES.forEach((p) => {
+      const s = noter(sansAccent(p.t), sansAccent(p.m), mots, phrase);
+      /* Une page passe devant un contenu de même note. */
+      if (s > 0) res.push({ page: true, g: p.g, t: p.t, sous: p.g === 'moi' ? 'Réglage' : 'Page', icon: null, p: p, score: s + 15 });
+    });
+    (contenu || []).forEach((c) => {
+      const s = noter(c.k, c.m, mots, phrase);
+      if (s > 0) res.push({ g: c.g, t: c.t, sous: c.sous, icon: c.icon, c: c, score: s });
+    });
+    return res.sort((a, b) => b.score - a.score);
   }
 
   function groupe(id) {
     if (id === 'moi') return { label: 'Moi', icon: 'user' };
     const u = univers(id);
-    return { label: u.label, icon: u.icon };
+    return u ? { label: u.label, icon: u.icon } : { label: 'EVER', icon: 'search' };
   }
 
-  function resultatsHtml(q) {
-    const res = chercher(q);
+  const PAR_GROUPE = 6;
+  function resultatsHtml(q, contenu, ouverts) {
+    const vus = [];
     if (!q.trim()) {
-      return '<p class="recherche-aide">Une page, une rubrique ou un mot du quotidien.</p>' +
-        '<div class="recherche-idees">' + ['muscu', 'bons plans', 'objectifs', 'proches', 'séance'].map((s) =>
-          '<button class="chip" data-essai="' + UI.attr(s) + '">' + UI.esc(s) + '</button>').join('') + '</div>';
+      return { vus: vus, html: '<p class="recherche-aide">Une boisson, un cocktail, un film, un proche, un vêtement, un aliment ou une page.</p>' +
+        '<div class="recherche-idees">' + ['latte', 'mojito', 'muscu', 'bons plans', 'objectifs', 'pull'].map((s) =>
+          '<button class="chip" data-essai="' + UI.attr(s) + '">' + UI.esc(s) + '</button>').join('') + '</div>' };
     }
-    if (!res.length) return '<p class="recherche-aide">Rien ne correspond à « ' + UI.esc(q.trim()) + ' ».</p>';
+    const res = chercher(q, contenu);
+    if (!res.length) {
+      return { vus: vus, html: '<p class="recherche-aide">Rien ne correspond à « ' + UI.esc(q.trim()) + ' ». ' +
+        'Essaie un mot plus court, un ingrédient ou un nom.</p>' };
+    }
+    /* Les groupes dans l'ordre de leur meilleur résultat. */
     const ordre = [];
-    res.forEach((p) => { if (ordre.indexOf(p.g) < 0) ordre.push(p.g); });
-    return ordre.map((g) => {
+    res.forEach((r) => { if (ordre.indexOf(r.g) < 0) ordre.push(r.g); });
+    const html = ordre.map((g) => {
       const G = groupe(g);
-      return '<h4 class="ftitre recherche-groupe">' + Icon(G.icon, 14) + UI.esc(G.label) + '</h4>' +
-        '<div class="list">' + res.filter((p) => p.g === g).map((p) =>
-          '<button class="rowitem" data-h="' + UI.attr(p.h) + '"><span class="ic neutre">' + Icon(G.icon, 17) + '</span>' +
-          '<span class="tx"><b>' + UI.esc(p.t) + '</b><small>' + UI.esc(G.label) + '</small></span>' +
-          '<span class="rt">' + Icon('next', 15) + '</span></button>').join('') + '</div>';
+      const tous = res.filter((r) => r.g === g);
+      const voir = ouverts[g] ? tous : tous.slice(0, PAR_GROUPE);
+      return '<h4 class="ftitre recherche-groupe">' + Icon(G.icon, 14) + UI.esc(G.label) +
+          '<span class="recherche-nb">' + tous.length + '</span></h4>' +
+        '<div class="list">' + voir.map((r) => {
+          const i = vus.push(r) - 1;
+          return '<button class="rowitem" data-r="' + i + '"><span class="ic neutre">' + Icon(r.icon || G.icon, 17) + '</span>' +
+            '<span class="tx"><b>' + UI.esc(r.t) + '</b><small>' + UI.esc(r.sous || '') + '</small></span>' +
+            '<span class="rt">' + Icon('next', 15) + '</span></button>';
+        }).join('') + '</div>' +
+        (tous.length > voir.length
+          ? '<button class="btn ghost sm recherche-plus" data-plus="' + UI.attr(g) + '">' +
+            'Voir les ' + tous.length + ' résultats de ' + UI.esc(G.label) + '</button>'
+          : '');
     }).join('');
+    return { vus: vus, html: html };
   }
 
   function openRecherche(depart) {
+    const contenu = indexContenu();
+    const ouverts = {};
     UI.openSheet(
       '<div class="mbody recherche">' +
         '<h2>Rechercher</h2>' +
         '<label class="search">' + Icon('search', 18) +
-          '<input type="search" placeholder="Muscu, bons plans, objectifs…" aria-label="Rechercher dans EVER" data-q autocomplete="off" enterkeyhint="go"></label>' +
-        '<div class="recherche-res" data-res></div>' +
+          '<input type="search" placeholder="Latte, mojito, Léa, muscu…" aria-label="Rechercher dans EVER" data-q autocomplete="off" enterkeyhint="go"></label>' +
+        '<div class="recherche-res" data-res aria-live="polite"></div>' +
       '</div>',
       {
         plein: true,
         onMount: (s) => {
           const q = s.querySelector('[data-q]'), out = s.querySelector('[data-res]');
-          const brancher = () => {
-            out.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => { UI.closeSheet(); go(b.dataset.h); });
-            out.querySelectorAll('[data-essai]').forEach((b) => b.onclick = () => { q.value = b.dataset.essai; maj(); });
+          let vus = [];
+          const ouvrir = (r) => {
+            UI.haptic('light');
+            UI.closeSheet();
+            if (r.page) { if (r.p.fn) setTimeout(r.p.fn, 120); else go(r.p.h); return; }
+            r.c.ouvrir();
           };
-          const maj = () => { out.innerHTML = resultatsHtml(q.value); brancher(); };
+          const brancher = () => {
+            out.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { const r = vus[Number(b.dataset.r)]; if (r) ouvrir(r); });
+            out.querySelectorAll('[data-essai]').forEach((b) => b.onclick = () => { q.value = b.dataset.essai; maj(); });
+            out.querySelectorAll('[data-plus]').forEach((b) => b.onclick = () => { ouverts[b.dataset.plus] = true; maj(); });
+          };
+          const maj = () => {
+            const r = resultatsHtml(q.value, contenu, ouverts);
+            out.innerHTML = r.html;
+            vus = r.vus;
+            brancher();
+          };
+          const majDiff = UI.debounce(maj, 90);
           q.value = typeof depart === 'string' ? depart : '';
-          q.oninput = maj;
+          q.oninput = () => { Object.keys(ouverts).forEach((k) => delete ouverts[k]); majDiff(); };
           q.onkeydown = (e) => {
             if (e.key !== 'Enter') return;
-            const premier = out.querySelector('[data-h]');
-            if (premier) premier.click();
+            /* Sans ça, la touche Entrée « retombe » sur la loupe qui
+               reprend le focus à la fermeture, et la rouvre. */
+            e.preventDefault();
+            maj();
+            if (vus[0]) ouvrir(vus[0]);
           };
           maj();
           setTimeout(() => { try { q.focus({ preventScroll: true }); } catch (e) {} }, 60);

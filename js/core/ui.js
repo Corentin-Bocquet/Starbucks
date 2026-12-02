@@ -18,35 +18,117 @@
   const attr = (s) => esc(s);
 
   /* --- Retour physique : vibration + son, délégués à Feedback --- */
+  /* Avant le premier toucher, le navigateur refuse la vibration et
+     l'écrit en erreur dans la console : une feuille ouverte toute
+     seule (la visite du premier lancement) n'en déclenche donc pas. */
+  const peutVibrer = () => !(navigator.userActivation && !navigator.userActivation.hasBeenActive);
   function haptic(kind) {
+    if (!peutVibrer()) return;
     if (global.Feedback) global.Feedback.fire(kind || 'light');
     else if ('vibrate' in navigator) { try { navigator.vibrate(8); } catch (e) {} }
   }
 
   /* --- Toast --- */
   let toastTimer = null;
+  let toastFin = null;     /* rappel « le délai est passé sans action » */
   /* Un troisième argument facultatif ajoute une action au toast,
-     { label: 'Annuler', fn }, et le laisse 5 s à l'écran. */
+     { label: 'Annuler', fn, expire }, et le laisse 5 s à l'écran.
+     `expire` est appelé si le toast disparaît sans qu'on ait
+     touché l'action (délai écoulé, ou remplacé par un autre). */
   function toast(msg, ms, action) {
     const el = $('#toast');
     if (!el) return;
-    el.textContent = msg;
+    /* Le toast précédent cède sa place : son délai est réputé
+       écoulé, l'action qu'il proposait n'est plus possible. */
+    const fin = toastFin; toastFin = null;
+    if (fin) { try { fin(); } catch (e) { console.error(e); } }
+    el.textContent = '';
+    const t = document.createElement('span');
+    t.className = 'toast-tx';
+    t.textContent = msg;
+    el.appendChild(t);
     el.classList.toggle('avec-action', !!action);
+    const duree = ms || (action ? 5000 : 1900);
     if (action) {
       const b = document.createElement('button');
       b.className = 'toast-act';
       b.type = 'button';
       b.textContent = action.label || 'Annuler';
       b.onclick = () => {
+        toastFin = null;
         el.classList.remove('on');
         clearTimeout(toastTimer);
         try { action.fn(); } catch (e) { console.error(e); }
       };
       el.appendChild(b);
+      /* Une petite jauge dit combien de temps il reste : un
+         élément neuf à chaque toast, donc l'animation repart. */
+      const j = document.createElement('i');
+      j.className = 'toast-jauge';
+      j.setAttribute('aria-hidden', 'true');
+      j.style.animationDuration = duree + 'ms';
+      el.appendChild(j);
+      toastFin = action.expire || null;
     }
     el.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('on'), ms || (action ? 5000 : 1900));
+    toastTimer = setTimeout(() => {
+      el.classList.remove('on');
+      const f = toastFin; toastFin = null;
+      if (f) { try { f(); } catch (e) { console.error(e); } }
+    }, duree);
+  }
+
+  /* ============================================================
+     Annuler : un filet de 5 secondes pour tous les modules
+
+     Une suppression (ou tout geste qu'on regrette dans la
+     seconde) se fait tout de suite, sans fenêtre de
+     confirmation, et un toast « Annuler » reste 5 s.
+
+       UI.annuler(message, defaire, opts)
+         message  ce qui vient d'arriver (« Repas supprimé ») ;
+         defaire  la fonction qui remet tout comme avant ;
+         opts     { label: 'Annuler', ms: 5000,
+                    apres: () => …  appelé si on n'a PAS annulé,
+                                    une fois le délai écoulé }.
+
+       UI.supprimer(collection, id, opts)
+         supprime l'objet (Store.del, donc la suppression se
+         propage à la synchro) et propose de le rendre. Rend
+         l'objet supprimé, ou null s'il n'existait pas.
+         opts { message, nom, apres(), rendu(objet) } :
+           message  le texte du toast (« Supprimé » par défaut,
+                    « « Nom » supprimé » si `nom` est donné) ;
+           rendu    appelé après un Annuler, pour redessiner.
+     ============================================================ */
+  function annuler(message, defaire, opts) {
+    opts = opts || {};
+    haptic('warn');
+    toast(message, opts.ms || 5000, {
+      label: opts.label || 'Annuler',
+      fn: () => {
+        try { defaire(); } finally { haptic('light'); }
+      },
+      expire: opts.apres || null
+    });
+  }
+
+  function supprimer(coll, id, opts) {
+    opts = opts || {};
+    const S = global.Store;
+    if (!S) return null;
+    const avant = S.find(coll, id);
+    if (!avant) return null;
+    S.del(coll, id);
+    const nom = opts.nom || '';
+    annuler(opts.message || (nom ? '« ' + String(nom).slice(0, 28) + ' » supprimé' : 'Supprimé'), () => {
+      /* La remise en place est une écriture neuve : elle gagne la
+         synchro contre la suppression, sur tous les appareils. */
+      S.put(coll, id, { _del: false });
+      if (opts.rendu) opts.rendu(S.find(coll, id));
+    }, { apres: opts.apres });
+    return avant;
   }
 
   /* ============================================================
@@ -138,7 +220,7 @@
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
     sheet.tabIndex = -1;
-    if (global.Feedback) global.Feedback.fire('sheetOpen');
+    if (global.Feedback && peutVibrer()) global.Feedback.fire('sheetOpen');
     fermeture = opts.onClose || null;
     /* Le module peut fournir sa propre façon de se redessiner : on
        la rappelle au retour, ce qui rebranche ses évènements. */
@@ -213,7 +295,7 @@
     if (!ov || !ov.classList.contains('on')) return;
     ov.classList.remove('on');
     document.body.style.overflow = '';
-    if (global.Feedback) global.Feedback.fire('sheetClose');
+    if (global.Feedback && peutVibrer()) global.Feedback.fire('sheetClose');
     /* Tous les écrans encore empilés se ferment avec elle : chacun
        reçoit son rappel, du plus récent au plus ancien. Une invite
        restée dessous ne reste plus jamais sans réponse. */
@@ -700,7 +782,7 @@
   }
 
   global.UI = {
-    $, $$, esc, attr, haptic, toast, echecIA,
+    $, $$, esc, attr, haptic, toast, annuler, supprimer, echecIA,
     openSheet, closeSheet, backSheet, confirmSheet, promptSheet,
     hint, showHint, hideHint, grandeCarte,
     fmt, day, uid, clamp, debounce, sleep, download, copy,
