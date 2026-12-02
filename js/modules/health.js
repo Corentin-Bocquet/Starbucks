@@ -255,21 +255,32 @@
     return 'il y a ' + Math.round(h / 24) + ' jours';
   }
 
-  /* Le bandeau du haut : une seule ligne, qui dit si ça marche. */
-  function blocConnexion() {
+  /* La connexion en une ligne, qui dit si ça marche. */
+  function ligneConnexion() {
     const s = Store.get('healthSync', null);
     if (s && s.recu) {
-      return '<div class="section" style="padding-top:10px"><div class="panel santelien on">' +
+      return '<div class="panel santelien on">' +
         '<span class="pastille">' + Icon('heart', 18) + '</span>' +
         '<span class="tx"><b>Apple Santé connecté</b><small>Dernier envoi ' + UI.esc(depuis(s.recu)) + '</small></span>' +
         '<button class="iconbtn" data-act="tirer" aria-label="Actualiser">' + Icon('refresh', 18) + '</button>' +
-        '</div></div>';
+        '</div>';
     }
-    return '<div class="section" style="padding-top:10px"><button class="panel santelien" data-act="connecter">' +
+    return '<button class="panel santelien" data-act="connecter">' +
       '<span class="pastille">' + Icon('heart', 18) + '</span>' +
       '<span class="tx"><b>Connecter Apple Santé</b><small>' +
         (s ? 'En attente du premier envoi de ton iPhone' : 'Tes pas, ton sommeil et ton cœur, chaque jour, tout seuls') +
-      '</small></span>' + Icon('next', 17) + '</button></div>';
+      '</small></span>' + Icon('next', 17) + '</button>';
+  }
+
+  /* En surface, seulement quand il y a quelque chose à faire : une
+     connexion commencée qui n'a rien reçu, ou plus rien depuis 48 h.
+     Le reste du temps, la ligne vit dans « Sources et données ». */
+  function bandeauSync() {
+    const s = Store.get('healthSync', null);
+    if (!s) return '';
+    const vieux = s.recu && Date.now() - new Date(s.recu).getTime() > 48 * 3600e3;
+    if (s.recu && !vieux) return '';
+    return '<div class="section" style="padding-top:10px">' + ligneConnexion() + '</div>';
   }
 
   function etape(n, t, sous) {
@@ -336,27 +347,32 @@
     const days = lastDays(range);
     const today = dayOf(jour) || { day: jour };
     const has = daily().length > 0;
+    const rien = !has && !Store.all('meals').length;
+    const b = calculBilan(jour);
 
-    /* L'ordre suit ce qu'on vient chercher : le sport du jour parce
-       qu'on le saisit tous les jours, l'analyse ensuite parce
-       qu'elle repond a la question qu'on se pose en ouvrant la
-       page. Les tendances et l'import viennent apres. Avant,
-       l'analyse etait tout en bas. */
-    /* L'ordre suit la frequence d'usage. Saisir sa journee et
-       regler ses objectifs sont les deux gestes qu'on refait sans
-       arret : ils passent tout en haut, avant meme le bilan.
-       Les tendances et l'import, qu'on consulte, restent apres. */
+    /* Ce qu'on vient chercher d'abord : est-ce que ça va ? Le bilan
+       passe donc en tête, juste sous la barre de jour, puis les
+       quatre mesures du quotidien, le sport et les deux gestes.
+       Tout le reste se replie. */
+    const tendances = has ? trendBlock(days) + workoutsBlock() : '';
+    const nSignaux = b.lignes.length + b.autres.length;
+    const sync = Store.get('healthSync', null);
     root.innerHTML = '<div class="wrap">' +
-      blocConnexion() +
       barreJour() +
-      formeBlock(today) +
-      tuilesMesures(today) +
-      tassesBlock() +
-      actionsSante() +
-      blocSport() +
-      (has ? insightBlock(days) + rangeBar() + trendBlock(days) + workoutsBlock() : '') +
-      (global.Sport ? Sport.carteDuCorps(7) : '') +
-      sourcesBlock() +
+      (rien ? onboarding() : carteBilan(b) + tuilesMesures()) +
+      ligneSport() +
+      (rien ? '' : actionsSante()) +
+      bandeauSync() +
+      (rien ? '' : '<div class="section replis">' +
+        (tendances ? repli('tendances', 'Tendances', range === 365 ? 'Sur un an' : 'Sur ' + range + ' jours', rangeBar() + tendances) : '') +
+        repli('ia', 'Explique-moi (IA)', 'Un verdict et trois actions', insightContenu()) +
+        (b.vide ? '' : repli('signaux', 'Signaux à surveiller',
+          nSignaux ? pluriel(nSignaux, 'signal', 'signaux') + ' · ' + pluriel(b.ok.length, 'point va bien', 'points vont bien')
+            : 'Aucun signal · ' + pluriel(b.ok.length, 'point va bien', 'points vont bien'),
+          signauxHtml(b, today))) +
+        repli('donnees', 'Sources et données',
+          sync && sync.recu ? 'Apple Santé connecté · ' + depuis(sync.recu) : 'Connexion, import, effacement', sourcesBlock()) +
+      '</div>') +
       '</div>';
     bind();
   }
@@ -382,17 +398,12 @@
   }
 
   /* ============================================================
-     La page Santé de la maquette Aurora
+     Le score du jour (l'ancien anneau « forme »)
 
-     1. la forme du jour : un anneau et une phrase ;
-     2. quatre mesures en tuiles : sommeil, pas, cœur, poids ;
-     3. les six tasses sur sept jours, en barres ;
-     4. deux boutons : saisir la journée, noter une séance.
-
-     La forme n'est pas un chiffre magique : c'est la moyenne de ce
-     qui est atteint par rapport à TES objectifs (pas, sommeil,
-     exercice), sur les mesures qu'on a pour ce jour. Sans mesure,
-     pas de chiffre inventé.
+     Ce n'est pas un chiffre magique : la moyenne de ce qui est
+     atteint par rapport à TES objectifs (pas, sommeil, exercice),
+     sur les mesures qu'on a pour ce jour. Il ne s'affiche plus en
+     surface : on le retrouve dans « Signaux à surveiller ».
      ============================================================ */
   function forme(d) {
     const g = goals(), parts = [];
@@ -404,138 +415,90 @@
     return Math.round(100 * parts.reduce((a, b) => a + b, 0) / parts.length);
   }
 
-  function formeBlock(d) {
-    const f = forme(d);
-    const R = 49, C = 2 * Math.PI * R, p = f == null ? 0 : f / 100;
-    const seul = joursSansLienFiable();
-    const titre = f == null ? 'Pas encore de mesure'
-      : f >= 80 ? 'Belle forme' : f >= 60 ? 'Bonne forme' : f >= 40 ? 'Journée moyenne' : 'À recharger';
-    const bits = [];
-    if (d.sleep != null) bits.push('nuit de ' + UI.fmt.dur(d.sleep));
-    if (d.steps != null) bits.push(UI.fmt.n(d.steps) + ' pas');
-    let texte = f == null ? 'Connecte Apple Santé ou saisis ta journée : la lecture se fait toute seule.'
-      : (bits.length ? bits.join(', ').replace(/^./, (c) => c.toUpperCase()) + '.' : 'Selon tes objectifs du jour.');
-    if (seul != null && seul >= 4) texte += ' Point faible : ' + seul + ' jours sans voir personne.';
-    return '<div class="section" style="padding-top:12px"><div class="panel forme-jour">' +
-      '<div class="fr"><svg viewBox="0 0 110 110" aria-hidden="true">' +
-        '<circle cx="55" cy="55" r="' + R + '" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="12"/>' +
-        (p > 0 ? '<circle cx="55" cy="55" r="' + R + '" fill="none" stroke="#7FE0C0" stroke-width="12" stroke-linecap="round" stroke-dasharray="' +
-          (C * p).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 55 55)"/>' : '') +
-        '</svg><div class="frc">' + (f == null ? TIRET : '<b>' + f + '</b>') + '<small>forme</small></div></div>' +
-      '<div class="fd"><b>' + UI.esc(titre) + '</b><span>' + UI.esc(texte) + '</span></div>' +
-    '</div></div>';
-  }
-
   /* Pas de donnée : un trait dessiné, centré, plutôt qu'un caractère. */
   const TIRET = '<i class="tiret" role="img" aria-label="Pas de donnée"></i>';
   const valeur = (v) => v === '–' ? '<b class="tabnum vide">' + TIRET + '</b>' : '<b class="tabnum">' + UI.esc(v) + '</b>';
 
-  function tuilesMesures(d) {
-    const val = (k) => d[k] != null ? d[k] : null;
-    /* Un poids ancien reste utile, mais il doit dire son âge :
-       80 kg pesés il y a deux mois ne sont pas le poids du jour. */
-    let poids = '–', agePoids = '';
-    if (val('weight') != null) poids = Number(d.weight).toFixed(1).replace('.', ',') + ' kg';
-    else {
-      const dp = dernierJour('weight', jour);
-      if (dp) {
-        poids = Number(dp.weight).toFixed(1).replace('.', ',') + ' kg';
-        const ecart = Math.round((new Date(jour + 'T12:00:00') - new Date(dp.day + 'T12:00:00')) / 86400e3);
-        agePoids = ecart === 1 ? 'la veille' : 'il y a ' + ecart + ' j';
-      }
-    }
+  /* ============================================================
+     Les quatre tuiles, datées
+
+     Une valeur sans date ment : 80 kg pesés il y a deux mois ne
+     sont pas le poids du jour, et les pas d'hier ne sont pas ceux
+     d'aujourd'hui. Chaque tuile prend la dernière mesure connue
+     jusqu'au jour affiché, et dit son âge.
+     ============================================================ */
+  function tuilesMesures() {
     const T = [
-      ['Sommeil', val('sleep') != null ? UI.fmt.dur(d.sleep) : '–', 'sommeil', 'sleep'],
-      ['Pas', val('steps') != null ? UI.fmt.n(d.steps) : '–', 'pas', 'steps'],
-      ['Cœur au repos', val('hrRest') != null ? Math.round(d.hrRest) + ' bpm' : '–', 'cardio', 'hrRest'],
-      ['Poids', poids, 'poids', 'weight', agePoids]
+      ['Sommeil', 'sleep', 'sommeil', (v) => UI.fmt.dur(v)],
+      ['Pas', 'steps', 'pas', (v) => UI.fmt.n(v)],
+      ['Cœur au repos', 'hrRest', 'cardio', (v) => Math.round(v) + ' bpm'],
+      ['Poids', 'weight', 'poids', (v) => Number(v).toFixed(1).replace('.', ',') + ' kg']
     ];
-    return '<div class="section" style="padding-top:10px"><div class="mesures">' + T.map((t) =>
-      '<button class="mesure avecvis" data-detail="' + t[3] + '" data-label="' + UI.attr(t[0]) + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
-      '<span class="mtx"><small>' + t[0] + '</small>' + valeur(t[1]) +
-        (t[4] ? '<small class="muted" style="font-size:11px">' + UI.esc(t[4]) + '</small>' : '') +
-      '</span></button>').join('') + '</div></div>';
+    return '<div class="section" style="padding-top:10px"><div class="mesures datees">' + T.map((t) => {
+      const dp = dernierJour(t[1], jour);
+      const v = dp ? t[3](Number(dp[t[1]])) : '–';
+      return '<button class="mesure avecvis" data-detail="' + t[1] + '" data-label="' + UI.attr(t[0]) + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
+        '<span class="mtx"><small>' + t[0] + '</small>' + valeur(v) +
+          (dp ? '<small class="mdate">' + UI.esc(fraicheur(dp.day)) + '</small>' : '') +
+        '</span></button>';
+    }).join('') + '</div></div>';
   }
 
-  function tassesBlock() {
-    if (!global.Mood || !global.MOODS) return '';
-    const b = Mood.balance(7);
-    const ids = Object.keys(MOODS.MOLECULES);
-    const max = Math.max(1, ...ids.map((m) => b[m] || 0));
-    return '<div class="section" style="padding-top:10px"><a class="panel tasses-jour" href="#/m/stats">' +
-      '<div class="row-between"><b>Les six tasses · 7 jours</b><span class="muted">Voir</span></div>' +
-      '<div class="tbars">' + ids.map((m) => {
-        const mol = MOODS.MOLECULES[m], v = b[m] || 0;
-        return '<div class="tb"><div class="tt"><i style="height:' + Math.max(6, Math.round(100 * v / max)) + '%;--t:' + mol.teinte + ';opacity:' + (v ? 1 : .35) + '"></i></div>' +
-          '<small>' + UI.esc(mol.court || mol.nom) + '</small></div>';
-      }).join('') + '</div></a></div>';
+  /* Le sport a sa page : ici, une seule ligne qui y mène. */
+  function ligneSport() {
+    if (!global.Sport) return '';
+    const j = Sport.duJour(jour), s7 = Sport.semaine(7);
+    const quand = jour === UI.day.today() ? 'aujourd\'hui' : (jour === UI.day.add(UI.day.today(), -1) ? 'hier' : 'ce jour-là');
+    const sous = j.seances
+      ? pluriel(j.seances, 'séance', 'séances') + ' ' + quand + ' · ' + UI.fmt.n(j.kcal) + ' kcal'
+      : (s7.seances ? pluriel(s7.seances, 'séance', 'séances') + ' cette semaine' : 'Rien de noté cette semaine');
+    return '<div class="section" style="padding-top:10px"><button class="panel ligne-sport" data-go="#/forme/sante/sport">' +
+      '<span class="auj-ic">' + Icon('dumbbell', 20) + '</span>' +
+      '<span class="tx"><b>Mon sport</b><small>' + UI.esc(sous) + '</small></span>' +
+      '<span class="auj-chev">' + Icon('next', 16) + '</span></button></div>';
   }
 
+  /* Les deux gestes du quotidien, et les objectifs. Un seul bouton
+     séance : il demande ensuite musculation ou autre sport. */
   function actionsSante() {
     const rempli = dayOf(jour);
     return '<div class="section" style="padding-top:12px"><div class="actsante">' +
       '<button class="btn primary lg" data-act="manual">' + Icon(rempli ? 'edit' : 'plus', 18) + '<span>' + (rempli ? 'Modifier ce jour' : 'Saisir ce jour') + '</span></button>' +
-      '<button class="btn lg" data-act="muscu">' + Icon('dumbbell', 18) + '<span>Séance</span></button>' +
+      '<button class="btn lg" data-act="seance">' + Icon('plus', 18) + '<span>Séance</span></button>' +
       '<button class="btn lg rond" data-act="goals" aria-label="Mes objectifs">' + Icon('target', 20) + '</button>' +
     '</div></div>';
   }
 
-  /* Les deux gestes du quotidien, en grand, tout en haut. */
-  function blocSaisie() {
-    const rempli = dayOf(jour);
-    return '<div class="section" style="padding-top:10px">' +
-      Cartes.grille([
-        { id: 'manual', titre: rempli ? 'Modifier ce jour' : 'Saisir ce jour',
-          /* On compte les MESURES, pas les champs techniques que le
-             stockage ajoute (identifiant, horodatage). */
-          sous: rempli ? (function () {
-            const n = METRIQUES.filter((m) => rempli[m.cle] != null && rempli[m.cle] !== '').length;
-            return n + (n > 1 ? ' mesures notées' : ' mesure notée');
-          }()) : 'Pas, sommeil, poids…',
-          ph: 'ajouter', type: 'icone' },
-        { id: 'goals', titre: 'Mes objectifs', sous: 'Ce que tu vises chaque jour',
-          ph: 'objectifs', type: 'icone' }
-      ]) + '</div>';
+  function choisirSeance() {
+    if (!global.Sport) return;
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px">Nouvelle séance</h2>' +
+      '<p class="mdesc">' + UI.esc(UI.day.label(jour)) + '</p>' +
+      '<div class="grid tight two" style="margin-top:16px">' +
+        '<button class="btn primary lg" data-s="muscu">' + Icon('dumbbell', 19) + 'Musculation</button>' +
+        '<button class="btn lg" data-s="sport">' + Icon('activity', 19) + 'Un sport</button>' +
+      '</div></div>',
+      { onMount: (sh) => sh.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => {
+        UI.closeSheet();
+        setTimeout(() => (b.dataset.s === 'muscu' ? acts.muscu : acts.sportauto)(), 200);
+      }) });
   }
 
   /* ============================================================
-     Le sport du jour
+     Les replis
 
-     Apple Sante ne sait rien d'une seance de salle : elle n'est ni
-     comptee en pas, ni en minutes d'exercice si la montre reste au
-     vestiaire. C'est donc ici qu'on la saisit, et ces calories
-     s'ajoutent a celles de la montre.
+     Ce qu'on consulte de temps en temps (tendances, explication,
+     détail des signaux, sources) est rangé sous une ligne de verre.
+     Rien n'est perdu, rien n'encombre. Un repli ouvert le reste
+     d'un redessin à l'autre.
      ============================================================ */
-  function blocSport() {
-    if (!global.Sport) return '';
-    const j = Sport.duJour(jour);
-    const s7 = Sport.semaine(7);
-    const quand = jour === UI.day.today() ? "aujourd'hui" : (jour === UI.day.add(UI.day.today(), -1) ? 'hier' : 'ce jour-là');
-
-    return '<div class="section" style="padding-top:14px">' +
-      '<div class="panel bloc-sport">' +
-        '<div class="row" style="gap:14px;align-items:center">' +
-          '<div class="illu">' + Anime.art('haltere', 54) + '</div>' +
-          '<div class="grow">' +
-            '<b style="font-size:16px;display:block">Mon sport</b>' +
-            '<small class="muted" style="font-size:12.5px">' +
-              (j.seances
-                ? j.seances + ' séance' + (j.seances > 1 ? 's' : '') + ' ' + quand + ' · ' + UI.fmt.n(j.kcal) + ' kcal'
-                : (s7.seances ? s7.seances + ' séance' + (s7.seances > 1 ? 's' : '') + ' cette semaine' : 'Rien de consigné cette semaine')) +
-            '</small>' +
-          '</div>' +
-        '</div>' +
-        Portes.grille([
-          { act: 'muscu',     nom: 'Musculation', sub: 'Séries et charges', ph: 'muscle' },
-          { act: 'sportauto', nom: 'Un sport',    sub: 'Course, vélo, nage', ph: 'pas' }
-        ], { classe: 'dansbloc' }) +
-        (j.liste.length
-          ? '<div class="list" style="margin-top:12px">' + j.liste.map((x) =>
-              '<div class="rowitem"><span class="ic">' + Icon(x.type === 'muscu' ? 'dumbbell' : 'activity', 17) + '</span>' +
-              '<span class="tx"><b>' + UI.esc(x.nom) + '</b><small>' + UI.fmt.dur(x.minutes) + '</small></span>' +
-              '<span class="rt tabnum">' + UI.fmt.n(x.kcal) + ' kcal</span></div>').join('') + '</div>'
-          : '') +
-      '</div></div>';
+  const ouverts = new Set();
+  function repli(id, titre, sous, contenu) {
+    if (!contenu) return '';
+    return '<details class="repli" data-repli="' + id + '"' + (ouverts.has(id) ? ' open' : '') + '>' +
+      '<summary><span class="tx"><b>' + UI.esc(titre) + '</b>' + (sous ? '<small>' + UI.esc(sous) + '</small>' : '') + '</span>' +
+        '<span class="rchev" aria-hidden="true">' + Icon('next', 15) + '</span></summary>' +
+      '<div class="rcorps">' + contenu + '</div></details>';
   }
 
   function onboarding() {
@@ -560,42 +523,15 @@
   }
   const step = (n, t) => '<div class="rowitem"><span class="ic">' + n + '</span><span class="tx"><b style="font-weight:600">' + UI.esc(t) + '</b></span></div>';
 
-  function todayBlock(d) {
-    const g = goals();
-    /* La montre ne voit pas une seance de salle. On additionne donc
-       ce qu'elle a mesure et ce qui a ete saisi a la main. */
-    const enPlus = global.Sport ? Sport.duJour(d.day).kcal : 0;
-    d = Object.assign({}, d, { active: (d.active || 0) + enPlus });
-    return '<div class="section" style="padding-top:14px">' +
-      /* Ne pas repeter « Aujourd'hui » a gauche et a droite : le
-         libelle de droite ne sert que pour un jour plus ancien. */
-      '<div class="sechead"><h2 style="font-size:17px">' + UI.esc(UI.day.label(d.day || UI.day.today())) + '</h2>' +
-      (d.day === UI.day.today() ? '' : '<span>Dernier jour connu</span>') + '</div>' +
-      '<div class="panel"><div class="rings">' +
-        UI.ring(d.active || 0, g.active, UI.fmt.n(d.active || 0), 'kcal actives') +
-        UI.ring(d.exercise || 0, g.exercise, UI.fmt.n(d.exercise || 0), 'min exercice') +
-        UI.ring(d.steps || 0, g.steps, UI.fmt.n(d.steps || 0), 'pas') +
-      '</div></div>' +
-      '<div class="stats" style="margin-top:12px">' +
-        stat('Sommeil', d.sleep != null ? UI.fmt.dur(d.sleep) : '–', 'moon') +
-        stat('FC repos', d.hrRest != null ? Math.round(d.hrRest) + ' bpm' : '–', 'pulse') +
-        stat('VFC', d.hrv != null ? Math.round(d.hrv) + ' ms' : '–', 'pulse') +
-        stat('Distance', d.distance != null ? UI.fmt.km(d.distance) : '–', 'map') +
-        stat('Étages', d.floors != null ? UI.fmt.n(d.floors) : '–', 'activity') +
-        stat('Poids', d.weight != null ? d.weight.toFixed(1).replace('.', ',') + ' kg' : lastKnown('weight'), 'scale') +
-      '</div></div>';
-  }
-  const stat = (k, v, ic) => '<div class="stat"><div class="k">' + Icon(ic, 13) + UI.esc(k) + '</div><div class="v" style="font-size:19px">' + (v === '–' ? TIRET : UI.esc(v)) + '</div></div>';
   /* La dernière journée, au plus tard `avant`, qui porte la mesure. */
   function dernierJour(key, avant) {
     return daily().filter((d) => d[key] != null && d[key] !== '' && (!avant || d.day <= avant))
       .sort((a, b) => a.day < b.day ? 1 : -1)[0] || null;
   }
-  function lastKnown(key) {
-    const rows = daily().filter((d) => d[key] != null).sort((a, b) => a.day < b.day ? 1 : -1);
-    if (!rows.length) return '–';
-    const v = rows[0][key];
-    return (typeof v === 'number' ? v.toFixed(1).replace('.', ',') : v) + (key === 'weight' ? ' kg' : '');
+  /* L'âge d'une mesure, compté depuis aujourd'hui. */
+  function fraicheur(day) {
+    const e = Math.round((new Date(UI.day.today() + 'T12:00:00') - new Date(day + 'T12:00:00')) / 86400e3);
+    return e <= 0 ? 'aujourd\'hui' : e === 1 ? 'hier' : 'il y a ' + e + ' j';
   }
 
   function rangeBar() {
@@ -647,20 +583,18 @@
        colonnes a moitie vide : la grille s'adapte au nombre. */
     if (!tuiles.length) return '';
     const classe = tuiles.length === 1 ? 'gsolo' : (tuiles.length % 3 === 0 ? 'gtrois' : 'gquatre');
-    return '<div class="section">' +
-      '<div class="secbar"><h2>Tendances</h2>' +
-      '<span class="muted" style="font-size:12px">' + tuiles.length +
-      (tuiles.length > 1 ? ' mesures suivies' : ' mesure suivie') + '</span></div>' +
+    /* Le titre « Tendances » est porté par le repli qui l'entoure. */
+    return '<div class="tendances">' +
       '<div class="' + classe + '">' + tuiles.join('') + '</div>' +
-      '<p class="aide">Seules les mesures que tu remplis apparaissent ici. ' +
-      'Ajoute-en depuis « Saisir ce jour », elles s\'afficheront toutes seules.</p></div>';
+      '<p class="aide">' + tuiles.length + (tuiles.length > 1 ? ' mesures suivies' : ' mesure suivie') +
+      '. Seules celles que tu remplis apparaissent ici.</p></div>';
   }
 
 
   function workoutsBlock() {
     const w = Store.all('workouts').sort((a, b) => b.start - a.start).slice(0, 12);
     if (!w.length) return '';
-    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Entrainements</h2><span>' + Store.all('workouts').length + '</span></div>' +
+    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Entraînements de la montre</h2><span>' + Store.all('workouts').length + '</span></div>' +
       '<div class="list">' + w.map((x) =>
         '<div class="rowitem"><span class="ic">' + Icon('dumbbell', 17) + '</span>' +
         '<span class="tx"><b>' + UI.esc(x.nom) + '</b><small>' + UI.esc(UI.fmt.dateShort(x.start)) + ' · ' + UI.fmt.dur(x.minutes) +
@@ -669,42 +603,13 @@
   }
 
   /* ============================================================
-     Le bilan de forme
+     Le bilan
 
-     Il etait construit differemment de celui de l'alimentation :
-     un paragraphe, trois puces, et rien d'actionnable. Il suit
-     desormais exactement la meme structure, parce que c'est celle
-     qui marche : une note, un verdict, ce qui va, ce qui ne va
-     pas, quoi faire, quoi manger.
-     ============================================================ */
-  /* ============================================================
-     Le bilan chiffré
-
-     Avant l'IA, des calculs simples et vérifiables. Chaque ligne
-     répond à trois questions, dans des mots de tous les jours :
-       ça va ou pas ?   parce que (le chiffre) ?   je fais quoi ?
-
-     Les repères utilisés :
-       - sommeil : 7 à 9 h par nuit chez l'adulte. La « dette » est
-         la somme de ce qui manque sur 7 nuits par rapport à ton
-         objectif ;
-       - cœur au repos : on compare ta moyenne des 7 derniers jours
-         à ta propre référence des 4 semaines. +3 battements ou plus
-         signale souvent fatigue, stress, alcool ou début de rhume ;
-       - récupération (variabilité cardiaque) : même principe, une
-         baisse de 10 % ou plus sous ta référence = corps pas remis ;
-       - activité : 150 minutes d'effort par semaine (repère OMS) et
-         tes pas par rapport à ton objectif ;
-       - charge d'entraînement : semaine en cours rapportée à la
-         moyenne des 4 dernières (ratio aigu sur chronique). Au-delà
-         de 1,5, le risque de blessure grimpe ; sous 0,8, on perd ;
-       - poids : pente d'une droite de régression sur 4 semaines,
-         en kilos par semaine ;
-       - protéines : grammes par kilo de poids (1,6 g/kg pour
-         entretenir le muscle quand on s'entraîne) ;
-       - oxygène du sang : sous 95 % en moyenne, à surveiller ;
-       - le lien : plusieurs jours sans voir personne pèse autant
-         qu'une mauvaise nuit.
+     Le calcul vit dans js/engines/bilan.js, une fonction pure. Ce
+     module ne fait que lui passer les données de l'appareil et
+     dessiner sa réponse : un feu, une phrase, trois lignes au plus.
+     Tout le détail (les autres signaux, ce qui va bien, le score
+     du jour) est rangé dans le repli « Signaux à surveiller ».
      ============================================================ */
   /* « N jours sans voir personne » ne repose que sur ce qui est
      noté dans l'appli. Si rien n'a été noté depuis une semaine, le
@@ -718,275 +623,121 @@
     return Mood.joursSansLien();
   }
 
-  const moy = (l) => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
-  const vals = (jours, k) => jours.map((d) => d[k]).filter((v) => v != null && v !== '' && !isNaN(v)).map(Number);
-  function pente(points) {
-    const n = points.length;
-    if (n < 4) return null;
-    const mx = moy(points.map((p) => p[0])), my = moy(points.map((p) => p[1]));
-    let num = 0, den = 0;
-    points.forEach(([x, y]) => { num += (x - mx) * (y - my); den += (x - mx) * (x - mx); });
-    return den ? num / den : null;
-  }
+  const BILAN_VIDE = { niveau: 'ok', titre: 'Pas encore assez de données pour un bilan.', lignes: [], autres: [], ok: [], nJours: 0, vide: true,
+    nutrition: { jour: { n: 0, remarques: [] }, semaine: { nJours: 0, lignes: [], ok: [] } } };
 
-  function bilanChiffre() {
-    const j28 = lastDays(28), j7 = j28.slice(-7), avant = j28.slice(0, 21);
-    const g = goals();
-    const L = [];
-    const ajoute = (id, titre, etat, constat, cause, solution) => L.push({ id, titre, etat, constat, cause, solution });
-
-    /* Sommeil */
-    const sl = vals(j7, 'sleep');
-    if (sl.length >= 3) {
-      const m = moy(sl), dette = sl.reduce((a, v) => a + Math.max(0, g.sleep - v), 0);
-      const ecart = Math.sqrt(moy(sl.map((v) => (v - m) * (v - m))));
-      const etat = m >= g.sleep - 20 && ecart < 75 ? 'ok' : m >= 360 ? 'moyen' : 'mauvais';
-      ajoute('sommeil', 'Sommeil', etat,
-        'Tu dors ' + UI.fmt.dur(m) + ' en moyenne par nuit.',
-        etat === 'ok' ? 'C\'est ce qu\'il faut, et tes nuits sont régulières.'
-          : 'Il te manque ' + UI.fmt.dur(dette) + ' de sommeil sur la semaine' + (ecart >= 75 ? ', et tes heures changent beaucoup d\'une nuit à l\'autre' : '') + '.',
-        etat === 'ok' ? 'Garde les mêmes horaires, même le week-end.'
-          : 'Couche-toi 30 minutes plus tôt ce soir, téléphone hors de la chambre.');
-    }
-
-    /* Cœur au repos */
-    const hr7 = vals(j7, 'hrRest'), hrRef = vals(avant, 'hrRest');
-    if (hr7.length >= 3 && hrRef.length >= 5) {
-      const d = moy(hr7) - moy(hrRef);
-      const etat = d <= 2 ? 'ok' : d <= 5 ? 'moyen' : 'mauvais';
-      ajoute('coeur', 'Cœur au repos', etat,
-        'Ton cœur bat ' + Math.round(moy(hr7)) + ' fois par minute au repos (ta normale : ' + Math.round(moy(hrRef)) + ').',
-        etat === 'ok' ? 'Il est calme : ton corps récupère bien.'
-          : 'Il bat ' + Math.round(d) + ' fois de plus que d\'habitude. Souvent : fatigue, stress, alcool ou un rhume qui arrive.',
-        etat === 'ok' ? 'Rien à changer.' : 'Journée légère aujourd\'hui : pas d\'alcool, de l\'eau, et une vraie nuit.');
-    }
-
-    /* Récupération (variabilité) */
-    const v7 = vals(j7, 'hrv'), vRef = vals(avant, 'hrv');
-    if (v7.length >= 3 && vRef.length >= 5) {
-      const pct = (moy(v7) - moy(vRef)) / moy(vRef) * 100;
-      const etat = pct >= -5 ? 'ok' : pct >= -12 ? 'moyen' : 'mauvais';
-      ajoute('recup', 'Récupération', etat,
-        'Ta récupération est à ' + Math.round(moy(v7)) + ' ms (ta normale : ' + Math.round(moy(vRef)) + ').',
-        etat === 'ok' ? 'Ton corps est bien reposé.' : 'Elle a baissé de ' + Math.abs(Math.round(pct)) + ' % : ton corps est encore fatigué.',
-        etat === 'ok' ? 'Tu peux faire une grosse séance.' : 'Remplace la séance dure par de la marche ou des étirements.');
-    }
-
-    /* Activité */
-    const st = vals(j7, 'steps');
-    /* L'effort, jour par jour. Une course enregistrée par la montre
-       ET saisie dans l'appli comptait deux fois : on garde, pour
-       chaque jour, le plus grand des deux côtés (montre ou appli),
-       pas leur somme. */
-    const woParJour = {};
-    Store.all('workouts').forEach((w) => {
-      if (!w.start) return;
-      const k = UI.day.key(w.start);
-      woParJour[k] = (woParJour[k] || 0) + (Number(w.minutes) || 0);
-    });
-    let ex = 0, joursSport = 0;
-    j7.forEach((d) => {
-      const montre = Math.max(Number(d.exercise) || 0, woParJour[d.day] || 0);
-      const appli = global.Sport ? (Sport.duJour(d.day).minutes || 0) : 0;
-      if (woParJour[d.day] || appli) joursSport++;
-      ex += Math.max(montre, appli);
-    });
-    /* Sans minutes d'exercice mesurées ni séance notée, on ne sait
-       rien de l'effort : pas de fausse alerte « 0 minute ». */
-    const effortConnu = vals(j7, 'exercise').length >= 3 || joursSport > 0;
-    if (st.length >= 3) {
-      const m = moy(st);
-      const etat = m >= g.steps * 0.9 ? 'ok' : m >= g.steps * 0.6 ? 'moyen' : 'mauvais';
-      ajoute('pas', 'Pas', etat,
-        'Tu fais ' + UI.fmt.n(Math.round(m)) + ' pas par jour (objectif : ' + UI.fmt.n(g.steps) + ').',
-        etat === 'ok' ? 'Tu bouges assez au quotidien.' : 'Il t\'en manque environ ' + UI.fmt.n(Math.round(g.steps - m)) + ' par jour.',
-        etat === 'ok' ? 'Continue comme ça.' : 'Une marche de ' + Math.max(10, Math.round((g.steps - m) / 100)) + ' minutes après le repas suffit.');
-    }
-    if (effortConnu) {
-      const etat = ex >= 150 ? 'ok' : ex >= 75 ? 'moyen' : 'mauvais';
-      ajoute('effort', 'Effort de la semaine', etat,
-        Math.round(ex) + ' minutes d\'effort sur 7 jours.',
-        etat === 'ok' ? 'Tu dépasses les 150 minutes conseillées.' : 'Le repère santé, c\'est 150 minutes par semaine : il en manque ' + Math.max(0, Math.round(150 - ex)) + '.',
-        etat === 'ok' ? 'Garde ce rythme.' : 'Ajoute ' + Math.max(1, Math.ceil((150 - ex) / 30)) + ' séance(s) de 30 minutes cette semaine.');
-    }
-
-    /* Tension artérielle : moyenne des mesures des 14 derniers
-       jours (on ne la prend pas tous les jours). Repères grand
-       public : 140/90 et plus, à montrer à un médecin ; 130/85 et
-       plus, à surveiller. Jamais un diagnostic. */
-    const j14 = j28.slice(-14);
-    const sys = vals(j14, 'bpSys'), dia = vals(j14, 'bpDia');
-    if (sys.length >= 2 || dia.length >= 2) {
-      const ms = sys.length ? Math.round(moy(sys)) : null, md = dia.length ? Math.round(moy(dia)) : null;
-      const haute = (ms != null && ms >= 140) || (md != null && md >= 90);
-      const limite = (ms != null && ms >= 130) || (md != null && md >= 85);
-      const etat = haute ? 'mauvais' : limite ? 'moyen' : 'ok';
-      ajoute('tension', 'Tension artérielle', etat,
-        'Ta tension moyenne : ' + (ms != null ? ms : '?') + '/' + (md != null ? md : '?') + ' mmHg sur ' + Math.max(sys.length, dia.length) + ' mesures.',
-        etat === 'ok' ? 'Elle est dans les repères habituels.'
-          : haute ? 'Elle dépasse le repère de 140/90 : c\'est à surveiller de près.'
-          : 'Elle approche le repère de 140/90 : à surveiller.',
-        etat === 'ok' ? 'Rien à changer.'
-          : haute ? 'Montre ces chiffres à un médecin, et mesure-la au calme, assis, matin et soir quelques jours.'
-          : 'Moins de sel, moins d\'alcool, et une nouvelle mesure au calme dans quelques jours.');
-    }
-
-    /* Charge d'entraînement : aigu (7 j) sur chronique (28 j) */
-    const charge = (jours) => jours.reduce((a, d) => a + (Number(d.active) || 0), 0);
-    const a7 = charge(j7), c28 = charge(j28) / 4;
-    if (c28 > 300 && vals(j28, 'active').length >= 14) {
-      const r = a7 / c28;
-      const etat = r <= 1.3 && r >= 0.8 ? 'ok' : r <= 1.5 && r >= 0.6 ? 'moyen' : 'mauvais';
-      ajoute('charge', 'Charge d\'entraînement', etat,
-        'Cette semaine : ' + Math.round(r * 100) + ' % de ta semaine habituelle.',
-        r > 1.3 ? 'Tu en fais beaucoup plus que d\'habitude d\'un coup : c\'est là qu\'on se blesse.'
-          : r < 0.8 ? 'Tu en fais nettement moins que d\'habitude : la forme redescend vite.' : 'Tu progresses sans à-coup.',
-        r > 1.3 ? 'Lève le pied deux jours.' : r < 0.8 ? 'Remets une séance, même courte.' : 'Rien à changer.');
-    }
-
-    /* Poids */
-    const pw = j28.map((d, i) => [i, d.weight]).filter((p) => p[1] != null).map((p) => [p[0], Number(p[1])]);
-    const pt = pente(pw);
-    if (pt != null) {
-      const semaine = pt * 7;
-      const etat = Math.abs(semaine) <= 0.5 ? 'ok' : Math.abs(semaine) <= 1 ? 'moyen' : 'mauvais';
-      ajoute('poids', 'Poids', etat,
-        'Ton poids ' + (Math.abs(semaine) < 0.1 ? 'est stable' : (semaine > 0 ? 'monte' : 'baisse') + ' de ' + Math.abs(semaine).toFixed(1).replace('.', ',') + ' kg par semaine') + '.',
-        etat === 'ok' ? 'Un rythme sain.' : 'C\'est rapide : au-delà d\'un demi-kilo par semaine, on perd souvent du muscle ou on en reprend vite.',
-        etat === 'ok' ? 'Rien à changer.' : (semaine > 0 ? 'Enlève un en-cas sucré par jour.' : 'Mange un peu plus, surtout des protéines.'));
-    }
-
-    /* Protéines */
-    const food = global.Food ? Food.summary(7).filter((f) => f.kcal) : [];
-    const poids = pw.length ? pw[pw.length - 1][1] : null;
-    if (food.length >= 3 && poids) {
-      const gk = moy(food.map((f) => f.prot)) / poids;
-      const etat = gk >= 1.5 ? 'ok' : gk >= 1.1 ? 'moyen' : 'mauvais';
-      ajoute('prot', 'Protéines', etat,
-        'Tu manges ' + gk.toFixed(1).replace('.', ',') + ' g de protéines par kilo.',
-        etat === 'ok' ? 'Assez pour garder et construire du muscle.' : 'Il en faut environ 1,6 g par kilo quand on fait du sport.',
-        etat === 'ok' ? 'Continue.' : 'Ajoute ' + Math.round((1.6 - gk) * poids) + ' g par jour : deux œufs et un yaourt grec, par exemple.');
-    }
-
-    /* Oxygène */
-    const o2 = vals(j7, 'spo2');
-    if (o2.length >= 3) {
-      const m = moy(o2);
-      ajoute('o2', 'Oxygène du sang', m >= 95 ? 'ok' : m >= 93 ? 'moyen' : 'mauvais',
-        'Oxygène moyen : ' + Math.round(m) + ' %.',
-        m >= 95 ? 'Normal.' : 'Un peu bas. Ça peut venir de la montre mal serrée, ou de la respiration la nuit.',
-        m >= 95 ? 'Rien à faire.' : 'Serre la montre la nuit ; si ça reste bas, parles-en à un médecin.');
-    }
-
-    /* Le lien */
+  function calculBilan(day) {
+    if (!global.Bilan) return BILAN_VIDE;
     const seul = joursSansLienFiable();
-    if (seul != null) {
-      const etat = seul <= 2 ? 'ok' : seul <= 4 ? 'moyen' : 'mauvais';
-      ajoute('lien', 'Voir du monde', etat,
-        seul === 0 ? 'Tu as vu quelqu\'un aujourd\'hui.' : seul + ' jour' + (seul > 1 ? 's' : '') + ' sans rien faire avec quelqu\'un.',
-        etat === 'ok' ? 'Le lien est entretenu.' : 'Le moral et le sommeil en dépendent autant que du sport.',
-        etat === 'ok' ? 'Continue.' : 'Propose un café ou un repas à quelqu\'un aujourd\'hui.');
+    try {
+      return Bilan.calculer({
+        today: day || UI.day.today(),
+        healthDays: daily(),
+        meals: Store.all('meals'),
+        mood: { saisieRecente: seul != null, joursSansLien: seul },
+        goals: Object.assign({}, global.Food ? Food.goals() : {}, goals()),
+        workouts: Store.all('workouts'),
+        seances: global.Sport && Sport.seances ? Sport.seances() : []
+      });
+    } catch (e) {
+      console.error(e);
+      return BILAN_VIDE;
     }
-    return L;
   }
 
-  function bilanHtml(L) {
-    if (!L.length) return '';
-    const ordre = { mauvais: 0, moyen: 1, ok: 2 };
-    const tri = L.slice().sort((a, b) => ordre[a.etat] - ordre[b.etat]);
-    const mauvais = L.filter((x) => x.etat === 'mauvais').length, moyens = L.filter((x) => x.etat === 'moyen').length;
-    const phrase = !mauvais && !moyens ? 'Tout va bien. Tu peux continuer exactement comme ça.'
-      : mauvais ? mauvais + ' point' + (mauvais > 1 ? 's' : '') + ' à corriger en priorité, ' + (L.length - mauvais - moyens) + ' qui vont bien.'
-      : moyens + ' point' + (moyens > 1 ? 's' : '') + ' à surveiller, le reste va bien.';
-    const IC = { ok: 'check', moyen: 'alert', mauvais: 'alert' };
-    return '<div class="bilan">' +
-      '<p class="bilanphrase">' + UI.esc(phrase) + '</p>' +
-      tri.map((x) =>
-        '<div class="bligne ' + x.etat + '">' +
-          '<span class="bpt">' + Icon(IC[x.etat], 15) + '</span>' +
-          '<div class="btx"><b>' + UI.esc(x.titre) + '</b>' +
-            '<p>' + UI.esc(x.constat) + ' ' + UI.esc(x.cause) + '</p>' +
-            (x.etat !== 'ok' ? '<p class="bfaire">' + Icon('next', 13) + UI.esc(x.solution) + '</p>' : '') +
-          '</div>' +
-        '</div>').join('') +
-      '<p class="muted" style="font-size:11px;margin-top:10px">Calculé sur tes données des 28 derniers jours. Une lecture de tendance, pas un avis médical.</p>' +
-    '</div>';
+  const FEU = { ok: 'vert', surveiller: 'orange', medecin: 'rouge' };
+  const NIV = { surveiller: 'à surveiller', medecin: 'à montrer à un médecin' };
+  const pluriel = (n, un, plus) => n + ' ' + (n > 1 ? plus : un);
+
+  /* La carte de tête : un feu de verre (la teinte reste dans le
+     disque), une phrase, trois lignes au plus. Chaque ligne donne
+     sa valeur et son repère, pour qu'on puisse vérifier. */
+  function carteBilan(b) {
+    const feu = b.vide ? 'neutre' : FEU[b.niveau];
+    const lignes = b.lignes.map((l) =>
+      '<li class="b2l" data-niveau="' + l.niveau + '">' +
+        '<span class="b2pt" role="img" aria-label="' + UI.attr(NIV[l.niveau]) + '"><i></i></span>' +
+        '<span class="b2c">' +
+          '<span class="b2h"><b>' + UI.esc(l.titre) + '</b><span class="b2v tabnum">' + UI.esc(l.valeur) + '</span></span>' +
+          '<small>' + (l.niveau === 'medecin' ? '<em>À montrer à un médecin</em> · ' : '') + UI.esc(l.repere) + '</small>' +
+        '</span></li>').join('');
+    const nOk = b.ok.length, nAutres = b.autres.length;
+    let plus = '';
+    if (nAutres) plus = pluriel(nAutres, 'autre point à surveiller', 'autres points à surveiller') + (nOk ? ', ' + pluriel(nOk, 'va bien', 'vont bien') : '');
+    else if (nOk) plus = b.lignes.length ? pluriel(nOk, 'autre point va bien', 'autres points vont bien') : pluriel(nOk, 'point va bien', 'points vont bien');
+    const libelles = { vert: 'rien à signaler', orange: 'à surveiller', rouge: 'à montrer à un médecin', neutre: 'pas encore de bilan' };
+    return '<div class="section" style="padding-top:12px"><div class="panel bilan2" data-niveau="' + (b.vide ? 'vide' : b.niveau) + '">' +
+      '<div class="b2tete">' +
+        '<span class="auj-feu" data-feu="' + feu + '" role="img" aria-label="Bilan : ' + libelles[feu] + '"><i></i></span>' +
+        '<span class="b2tx"><small>Bilan · 7 derniers jours</small><b>' + UI.esc(b.titre) + '</b></span>' +
+      '</div>' +
+      (lignes ? '<ul class="b2lignes">' + lignes + '</ul>' : '') +
+      (b.vide ? '<p class="b2vide">Note ton sommeil, tes pas ou ta tension : le bilan se remplit tout seul.</p>' : '') +
+      (plus ? '<button class="b2plus" data-act="signaux"><span>' + UI.esc(plus) + '</span>' + Icon('next', 14) + '</button>' : '') +
+      '<p class="b2pied">Pas un avis médical' + (b.nJours ? ' · ' + pluriel(b.nJours, 'jour de données', 'jours de données') : '') + '</p>' +
+    '</div></div>';
   }
 
-  const TIER = (n) => n >= 8 ? 'or' : n >= 6 ? 'argent' : n >= 4 ? 'bronze' : 'lead';
-
-  function insightBlock(days) {
-    const cached = Store.get('healthInsight', null);
-    const fresh = cached && Date.now() - cached.at < 20 * 3600e3 && !cached.ferme;
-    const L = bilanChiffre();
-    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Mon bilan</h2>' +
-      (fresh ? '<div class="row" style="gap:6px"><button data-act="insight">Refaire</button>' +
-        '<button class="fermebloc" data-act="fermerBilan" aria-label="Fermer">' + Icon('close', 15) + '</button></div>' : '') + '</div>' +
-      (L.length ? '<div class="panel">' + bilanHtml(L) + '</div>' : '') +
-      (fresh
-        ? '<div style="margin-top:10px">' + insightHtml(cached.data) + '</div>'
-        : '<div class="panel" style="text-align:center;margin-top:10px">' +
-            '<p class="muted" style="font-size:13px;margin-bottom:12px">' +
-              (L.length ? 'Tu veux l\'explication complète, et un plan pour la semaine ?' : 'Une note sur 10, ce qui va, ce qui ne va pas, et quoi faire dès aujourd\'hui.') + '</p>' +
-            '<button class="btn primary" data-act="insight">' + Icon('sparkle', 17) + 'Analyser avec l\'IA</button></div>') +
-      '</div>';
+  /* Le détail, dans le repli : chaque signal avec ce qui le
+     justifie et quoi faire, puis ce qui va bien, puis le score
+     du jour (l'ancien anneau « forme »). */
+  function signauxHtml(b, d) {
+    const toutes = b.lignes.concat(b.autres);
+    const f = d ? forme(d) : null;
+    return (toutes.length ? toutes.map((l) =>
+        '<div class="b2det" data-niveau="' + l.niveau + '">' +
+          '<span class="b2pt" aria-hidden="true"><i></i></span>' +
+          '<div class="b2c">' +
+            '<span class="b2h"><b>' + UI.esc(l.titre) + '</b><span class="b2v tabnum">' + UI.esc(l.valeur) + '</span></span>' +
+            '<small>' + UI.esc(NIV[l.niveau].replace(/^./, (c) => c.toUpperCase())) + ' · ' + UI.esc(l.repere) + '</small>' +
+            '<p>' + UI.esc(l.texte) + '</p>' +
+            (l.conseil ? '<p class="b2faire">' + Icon('next', 13) + '<span>' + UI.esc(l.conseil) + '</span></p>' : '') +
+          '</div></div>').join('')
+      : '<p class="b2rien">Aucun signal à surveiller cette semaine.</p>') +
+      (b.ok.length ? '<div class="b2okliste"><small class="b2eti">Ce qui va bien</small>' + b.ok.map((x) =>
+        '<div class="b2okl"><span>' + Icon('check', 14) + UI.esc(x.titre) + '</span><span class="tabnum">' + UI.esc(x.valeur) + '</span></div>').join('') + '</div>' : '') +
+      (f != null ? '<p class="aide">Score du jour : <b>' + f + ' sur 100</b>, la part de tes objectifs atteinte (pas, sommeil, exercice, calories actives).</p>' : '') +
+      '<p class="b2pied">Repères grand public, calculés sur ton appareil. Une lecture de tendance, pas un avis médical.</p>';
   }
 
+  /* Le contenu du repli « Explique-moi » : la réponse si elle est
+     fraîche, sinon le bouton. */
+  function insightContenu() {
+    const c = Store.get('healthInsight', null);
+    const frais = c && c.data && Date.now() - c.at < 20 * 3600e3;
+    if (frais) {
+      return insightHtml(c.data) +
+        '<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sm ghost" data-act="insight">' + Icon('refresh', 14) + 'Refaire</button></div>';
+    }
+    return '<p class="muted" style="font-size:13px;line-height:1.5;margin-bottom:12px">L\'IA relit ton bilan et tes chiffres, puis propose trois choses à faire aujourd\'hui.</p>' +
+      '<button class="btn primary block" data-act="insight">' + Icon('sparkle', 17) + 'Analyser avec l\'IA</button>';
+  }
+
+  /* Un verdict, trois actions. Une ancienne réponse (note sur 10,
+     six panneaux) se lit encore : on n'en garde que ces deux parts. */
   function insightHtml(a) {
-    const bloc = (titre, items, cls, ic) => (items && items.length)
-      ? '<div class="panel" style="margin-top:10px"><h4 style="display:flex;align-items:center;gap:7px;margin-bottom:8px;color:var(--' + cls + ')">' + Icon(ic, 16) + UI.esc(titre) + '</h4>' +
-        '<ul style="padding-left:18px">' + items.map((x) => '<li style="margin-bottom:6px;font-size:13.5px">' + UI.esc(x) + '</li>').join('') + '</ul></div>'
-      : '';
-
-    const lignes = (titre, items, ic, a1, a2) => (items && items.length)
-      ? '<div class="panel" style="margin-top:10px"><h4 style="margin-bottom:8px">' + UI.esc(titre) + '</h4>' +
-        '<div class="list" style="box-shadow:none">' + items.map((x) =>
-          '<div class="rowitem" style="border-bottom:1px solid var(--hairline)">' +
-            '<span class="ic">' + Icon(ic, 16) + '</span>' +
-            '<span class="tx"><b>' + UI.esc(x[a1] || '') + '</b><small>' + UI.esc(x[a2] || '') + '</small></span>' +
-          '</div>').join('') + '</div></div>'
-      : '';
-
-    const note = a.note != null ? Math.max(0, Math.min(10, Number(a.note))) : null;
-
-    return '<div class="panel" style="background:var(--accent-soft)">' +
-        '<div class="rings" style="gap:14px">' +
-          (note != null ? UI.ring(note, 10, note + '/10', 'ma forme') : '') +
-          '<div style="flex:1;min-width:150px">' +
-            '<b style="display:block;margin-bottom:4px">Verdict</b>' +
-            '<p style="font-size:14px;line-height:1.5">' + UI.esc(a.verdict || '') + '</p>' +
-            (note != null ? '<div class="tier" data-t="' + TIER(note) + '" style="margin-top:10px">' + Icon('trophy', 14) + niveau(note) + '</div>' : '') +
-          '</div>' +
-        '</div></div>' +
-      bloc('Ce qui va', a.bien, 'ok', 'check') +
-      bloc('Ce qui ne va pas', a.moins_bien, 'warn', 'alert') +
-      lignes('Ce que je fais dès aujourd\'hui', a.actions, 'check', 'quoi', 'pourquoi') +
-      lignes('Ce que je mets dans l\'assiette', a.manger, 'apple', 'aliment', 'pourquoi') +
-      (a.objectif_semaine ? '<div class="panel" style="margin-top:10px"><h4 style="margin-bottom:6px">Mon objectif de la semaine</h4>' +
-        '<p style="font-size:14px;line-height:1.5">' + UI.esc(a.objectif_semaine) + '</p></div>' : '') +
-      '<p class="muted" style="font-size:11px;margin-top:10px;text-align:center">Estimation par IA' +
-        UI.hint("Ces chiffres viennent de ton téléphone et l'analyse est faite par une IA. C'est une lecture de tendance, pas un avis médical.", 'Estimation') +
-      '</p>';
+    const actions = (a.actions || []).slice(0, 3);
+    return '<div class="ia-verdict">' + Icon('sparkle', 17) + '<p>' + UI.esc(a.verdict || '') + '</p></div>' +
+      (actions.length ? '<div class="list ia-actions">' + actions.map((x, i) =>
+        '<div class="rowitem"><span class="ic tabnum">' + (i + 1) + '</span>' +
+          '<span class="tx"><b>' + UI.esc(x.quoi || '') + '</b>' + (x.pourquoi ? '<small>' + UI.esc(x.pourquoi) + '</small>' : '') + '</span></div>').join('') + '</div>' : '') +
+      '<p class="muted" style="font-size:11px;margin-top:10px;text-align:center">Estimation par IA. Une lecture de tendance, pas un avis médical.</p>';
   }
 
-  const niveau = (n) => n >= 8 ? 'Très bonne forme' : n >= 6 ? 'Bonne forme' : n >= 4 ? 'Forme moyenne' : 'Forme basse';
-
-  /* Les quatre entrees de gestion, en tuiles photo. Avant, quatre
-     lignes grises identiques avec une petite icone de la meme
-     couleur que son fond : rien n'attirait l'oeil, rien ne se
-     distinguait. */
+  /* Sources et données : la connexion, l'import complet, l'effacement.
+     On y vient rarement, c'est donc rangé dans un repli. */
   function sourcesBlock() {
     const meta = Store.get('healthImport', null);
-    return '<div class="section"><div class="secbar"><h2>Mes données</h2></div>' +
-      '<div class="list">' +
+    return ligneConnexion() +
+      '<div class="list" style="margin-top:10px">' +
         '<button class="rowitem" data-act="import">' + Vis.html('apple-sante', { classe: 'lic' }) +
-          '<span class="tx"><b>Apple Santé</b><small>' + (meta ? UI.fmt.n(meta.records) + ' mesures importées' : 'Importer l\'export complet') + '</small></span>' +
+          '<span class="tx"><b>Export Apple Santé</b><small>' + (meta ? UI.fmt.n(meta.records) + ' mesures importées' : 'Importer l\'historique complet') + '</small></span>' +
           '<span class="rt">' + Icon('next', 15) + '</span></button>' +
       '</div>' +
-      (daily().length ? '<div class="row" style="justify-content:flex-end;margin-top:10px">' +
-        '<button class="btn sm ghost danger-txt" data-act="clear">' + Icon('trash', 14) + 'Tout effacer (' + daily().length + ' j)</button></div>' : '') +
       '<p class="muted" style="font-size:11.5px;line-height:1.5;margin-top:10px">' +
-      'La connexion automatique envoie les chiffres de chaque jour. L\'export complet, lui, rattrape tout l\'historique d\'un coup.</p></div>';
+      'La connexion automatique envoie les chiffres de chaque jour. L\'export complet, lui, rattrape tout l\'historique d\'un coup.</p>' +
+      (daily().length ? '<div class="row" style="justify-content:flex-end;margin-top:10px">' +
+        '<button class="btn sm ghost danger-txt" data-act="clear">' + Icon('trash', 14) + 'Tout effacer (' + daily().length + ' j)</button></div>' : '');
   }
 
   function bind() {
@@ -1003,6 +754,10 @@
       b.onclick = () => detailMetrique(b.dataset.detail, b.dataset.label);
       b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); detailMetrique(b.dataset.detail, b.dataset.label); } };
     });
+    root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { UI.haptic('light'); App.go(b.dataset.go); });
+    root.querySelectorAll('details[data-repli]').forEach((d) => d.addEventListener('toggle', () => {
+      if (d.open) ouverts.add(d.dataset.repli); else ouverts.delete(d.dataset.repli);
+    }));
   }
 
   /* ============================================================
@@ -1100,7 +855,13 @@
     manual: () => manualDay(),
     goals: () => editGoals(),
     insight: () => insight(),
-    fermerBilan: () => { const c = Store.get('healthInsight', null); if (c) Store.set('healthInsight', Object.assign(c, { ferme: true })); UI.haptic('light'); render(); },
+    seance: () => choisirSeance(),
+    /* « N autres points » ouvre le détail et le montre. */
+    signaux: () => {
+      ouverts.add('signaux'); UI.haptic('light'); render();
+      const d = root.querySelector('[data-repli="signaux"]');
+      if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
     clear: async () => {
       if (!await UI.confirmSheet('Effacer les données santé', 'Les journées importées et les entraînements seront supprimés de cet appareil.', true)) return;
       Store.all('healthDays').forEach((d) => Store.del('healthDays', d.id));
@@ -1451,31 +1212,28 @@
 
   /* ============================================================
      Lecture IA
+
+     Réduite à ce qu'on lit vraiment : un verdict et trois actions.
+     L'IA part du bilan déjà calculé sur l'appareil, elle ne le
+     refait pas : elle l'explique et dit quoi faire.
      ============================================================ */
-  /* Meme structure que l'analyse de l'alimentation : une note, un
-     verdict, deux listes, puis du concret a faire et a manger. */
   const INSIGHT_SCHEMA = AI.T.obj({
-    note: AI.T.int('Note de 0 a 10 de la forme generale, en croisant sommeil, activite, coeur et alimentation'),
-    verdict: AI.T.str('Deux phrases maximum, en francais simple, sans jargon medical et sans flatterie'),
-    bien: AI.T.arr(AI.T.str(''), 'Deux a quatre choses qui vont bien, avec le chiffre qui le montre'),
-    moins_bien: AI.T.arr(AI.T.str(''), 'Deux a quatre choses qui ne vont pas, avec le chiffre qui le montre'),
+    verdict: AI.T.str('Deux phrases maximum, en francais simple, sans jargon medical, sans flatterie et sans diagnostic'),
     actions: AI.T.arr(AI.T.obj({
       quoi: AI.T.str('Une action precise et faisable aujourd hui, en une ligne'),
-      pourquoi: AI.T.str('Le gain attendu, en une ligne simple')
-    }), 'Deux a quatre actions concretes'),
-    manger: AI.T.arr(AI.T.obj({
-      aliment: AI.T.str('Un aliment courant en France'),
-      pourquoi: AI.T.str('Ce que ca apporte a sa forme, en une ligne simple')
-    }), 'Deux a quatre aliments a ajouter'),
-    objectif_semaine: AI.T.str('Un seul objectif pour la semaine, mesurable')
-  }, ['note', 'verdict', 'bien', 'moins_bien', 'actions', 'manger']);
+      pourquoi: AI.T.str('Le gain attendu, en une ligne simple, avec le chiffre qui le justifie')
+    }), 'Exactement trois actions concretes, la plus utile d abord')
+  }, ['verdict', 'actions']);
 
   async function insight() {
-    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "Le bilan de forme demande une clé IA" });
+    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "L'explication demande une clé IA" });
     const days = lastDays(Math.max(14, range));
     const food = global.Food ? Food.summary(7) : [];
-    UI.toast('Analyse…');
-    const table = days.filter((d) => ['steps', 'sleep', 'hrRest', 'weight', 'bpSys', 'bpDia', 'exercise'].some((k) => d[k] != null)).map((d) =>
+    ouverts.add('ia');
+    const cible = root && root.querySelector('[data-repli="ia"] .rcorps');
+    if (cible) cible.innerHTML = UI.thinking('Je relis ton bilan…');
+    const CLES = ['steps', 'sleep', 'hrRest', 'hrv', 'resp', 'spo2', 'vo2', 'weight', 'bpSys', 'bpDia', 'exercise'];
+    const table = days.filter((d) => CLES.some((k) => d[k] != null)).map((d) =>
       d.day + ' : ' + [
         d.steps != null ? d.steps + ' pas' : null,
         d.exercise != null ? d.exercise + ' min exercice' : null,
@@ -1487,62 +1245,59 @@
         d.spo2 != null ? 'oxygène ' + Math.round(d.spo2) + ' %' : null,
         d.bpSys != null || d.bpDia != null ? 'tension ' + (d.bpSys != null ? Math.round(d.bpSys) : '?') + '/' + (d.bpDia != null ? Math.round(d.bpDia) : '?') + ' mmHg' : null,
         d.resp != null ? 'respiration ' + Math.round(d.resp) + '/min' : null,
-        d.vo2 != null ? 'VO2max ' + d.vo2 : null,
-        d.distance != null ? d.distance + ' km' : null,
-        d.floors != null ? d.floors + ' étages' : null
+        d.vo2 != null ? 'VO2 max ' + d.vo2 + ' ml/kg/min' : null
       ].filter(Boolean).join(', ')).join('\n');
 
     const nutri = food.filter((f) => f.kcal).map((f) => f.day + ' : ' + Math.round(f.kcal) + ' kcal, ' + Math.round(f.prot) + ' g de protéines').join('\n');
+    const b = calculBilan(UI.day.today());
+    const constats = b.lignes.concat(b.autres).map((l) => '- ' + l.titre + ' [' + NIV[l.niveau] + '] : ' + l.valeur + ' (' + l.repere + '). ' + l.texte)
+      .concat(b.ok.map((x) => '- ' + x.titre + ' [va bien] : ' + x.valeur)).join('\n');
 
     try {
       const res = await AI.json(
-        "Tu lis des données Apple Santé. Sois factuel, direct, sans flatterie et sans alarmisme. Tu n'es pas medecin : aucune conclusion diagnostique.\n\n" +
-        "DONNEES QUOTIDIENNES :\n" + table + "\n\n" +
+        "Tu lis des données Apple Santé. Sois factuel, direct, sans flatterie et sans alarmisme. Tu n'es pas médecin : aucun diagnostic, " +
+        "seulement « à surveiller » ou « à montrer à un médecin ».\n\n" +
+        "BILAN DÉJÀ CALCULÉ (fiable, pars de là, ne le contredis pas) :\n" + (constats || 'rien de notable') + "\n\n" +
+        "DONNÉES QUOTIDIENNES :\n" + (table || 'aucune') + "\n\n" +
         (nutri ? "ALIMENTATION :\n" + nutri + "\n\n" : "") +
-        (global.Mood ? "VIE SOCIALE ET ÉQUILIBRE ÉMOTIONNEL :\n" + Mood.describe() + "\n\n" : "") +
-        "CONSTATS DÉJÀ CALCULÉS (fiables, pars de là) :\n" + bilanChiffre().map((x) => '- ' + x.titre + ' [' + x.etat + '] : ' + x.constat + ' ' + x.cause).join('\n') + "\n\n" +
-        (Store.all('workouts').length ? "ENTRAÎNEMENTS DE LA MONTRE (14 j) :\n" + Store.all('workouts').filter((w) => (w.start || 0) > Date.now() - 14 * 86400e3)
-          .map((w) => UI.day.key(w.start) + ' ' + w.nom + ' ' + Math.round(w.minutes || 0) + ' min' + (w.kcal ? ', ' + Math.round(w.kcal) + ' kcal' : '')).join('\n') + "\n\n" : "") +
+        (global.Mood ? "VIE SOCIALE ET ÉQUILIBRE :\n" + Mood.describe() + "\n\n" : "") +
         "Objectifs : " + JSON.stringify(goals()) + "\n\n" +
-        "Croise sommeil, frequence cardiaque au repos, variabilite et activite. Signale une tendance seulement si elle est visible dans les chiffres. " +
-        "Si plusieurs jours ont passe sans aucune activite impliquant quelqu'un d'autre, dis-le franchement : c'est un facteur de forme au meme titre que le sommeil, " +
-        "et aucune activite solo ne le compense.\n\n" +
-        "Pour chaque problème, donne la CAUSE probable (avec le chiffre) et UNE solution simple qu'on peut appliquer aujourd'hui. " +
-        "Un enfant de douze ans doit comprendre. " +
-        "Ecris pour quelqu'un qui n'y connait rien : des phrases courtes, des mots de tous les jours, aucun terme technique sans traduction. " +
-        "Dis « battements du coeur au repos » plutot que « FC de repos », « recuperation » plutot que « VFC ». " +
-        "Chaque action doit etre faisable aujourd'hui, et chaque aliment doit s'acheter en supermarche. Reponds en francais.",
+        "Regarde en particulier la tension, la respiration et la VO2 max quand elles sont présentes. " +
+        "Donne un verdict de deux phrases au plus, puis exactement trois actions faisables aujourd'hui, la plus utile d'abord, " +
+        "chacune avec le chiffre qui la justifie. Des phrases courtes, des mots de tous les jours : « battements du cœur au repos » " +
+        "plutôt que « FC de repos », « récupération » plutôt que « VFC ». Réponds en français.",
         INSIGHT_SCHEMA, { cache: false, temperature: 0.5 });
-      Store.set('healthInsight', { at: Date.now(), data: res, ferme: false });
+      Store.set('healthInsight', { at: Date.now(), data: res });
       render();
     } catch (e) {
+      render();
       UI.echecIA(e, {
-        titre: "Le bilan de forme n'a pas pu être fait",
+        titre: "L'explication n'a pas pu être faite",
         reessayer: () => insight(),
         repli: { nom: 'Voir mes mesures', faire: () => mesMesures() }
       });
     }
   }
 
-  /* Repli sans IA : le bilan chiffré calculé sur l'appareil et la
+  /* Repli sans IA : le bilan complet calculé sur l'appareil et la
      dernière valeur connue de chaque mesure. Un appui ouvre sa courbe. */
   function mesMesures() {
-    const L = bilanChiffre();
+    const b = calculBilan(UI.day.today());
     const lignes = METRIQUES.map((m) => ({ m: m, d: dernierJour(m.cle) })).filter((x) => x.d);
     UI.openSheet('<div class="mbody" style="padding-top:6px">' +
       '<h2 style="font-size:22px">Mes mesures</h2>' +
-      (L.length ? '<div class="panel" style="margin-top:10px">' + bilanHtml(L) + '</div>' : '') +
+      (b.vide ? '' : '<div class="panel bilan2-det" style="margin-top:10px">' + signauxHtml(b, null) + '</div>') +
       (lignes.length
         ? '<div class="list" style="margin-top:12px">' + lignes.map((x) =>
             '<button class="rowitem" style="width:100%;text-align:left" data-mesure="' + UI.attr(x.m.cle) + '">' +
               '<span class="tx"><b style="font-weight:600">' + UI.esc(x.m.nom) + '</b>' +
               '<small>' + UI.esc(String(x.m.fmt(Number(x.d[x.m.cle])))) + (x.m.unite ? ' ' + UI.esc(x.m.unite) : '') +
-              ' · ' + UI.esc(x.d.day === UI.day.today() ? 'aujourd\'hui' : x.d.day.split('-').reverse().join('/')) + '</small></span>' +
+              ' · ' + UI.esc(fraicheur(x.d.day)) + '</small></span>' +
               Icon('chevron', 16) + '</button>').join('') + '</div>'
         : UI.empty('pulse', 'Aucune mesure', 'Importe tes données Santé ou saisis une valeur pour commencer.')) +
-      (L.length ? '' : '<p class="muted" style="font-size:11px;margin-top:10px">Une lecture de tendance, pas un avis médical.</p>') +
+      (b.vide ? '<p class="muted" style="font-size:11px;margin-top:10px">Une lecture de tendance, pas un avis médical.</p>' : '') +
       '</div>',
-      { onMount: (sh) => sh.querySelectorAll('[data-mesure]').forEach((b) => b.onclick = () => { UI.closeSheet(); setTimeout(() => detailMetrique(b.dataset.mesure), 200); }) });
+      { onMount: (sh) => sh.querySelectorAll('[data-mesure]').forEach((x) => x.onclick = () => { UI.closeSheet(); setTimeout(() => detailMetrique(x.dataset.mesure), 200); }) });
   }
 
   /* Expose pour les autres modules. */
@@ -1561,6 +1316,6 @@
      et les constats chiffrés du bilan. */
   function saisir() { jour = UI.day.today(); return manualDay(); }
 
-  global.Health = { mount, today, lastDays, goals, streakActive, TYPES, saisir, bilan: bilanChiffre };
+  global.Health = { mount, today, lastDays, goals, streakActive, TYPES, saisir, bilan: (day) => calculBilan(day || UI.day.today()) };
   App.register('health', { mount: mount });
 })(window);

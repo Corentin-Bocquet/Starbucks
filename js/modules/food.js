@@ -134,6 +134,7 @@
     root.innerHTML =
       '<div class="wrap">' +
         dayNav(isToday) +
+        bilanNutri() +
         ringsBlock(t, g) +
         addBlock() +
         macroBlock(t, g) +
@@ -188,6 +189,9 @@
   }
 
   const TEINTES_MACRO = { prot: '#5BC8F5', carb: '#F5B85B', fat: '#F57FA0', fiber: '#7FE08A' };
+  /* Les macros tiennent sur une ligne qu'on déplie : le détail en
+     barres, les sucres et le sodium ne servent qu'à qui les cherche. */
+  let macrosOuvertes = false;
   function macroBlock(t, g) {
     const rows = MACROS.map((m) => {
       const v = t[m.k] || 0, target = g[m.k] || 0;
@@ -199,7 +203,69 @@
         '<span class="muted tabnum">' + UI.fmt.n(v) + ' / ' + UI.fmt.n(target) + ' ' + m.unit + '</span></div>' +
         '<div class="bar-track"><div class="bar-fill" style="width:' + pct.toFixed(0) + '%;background:' + c + ';--c:' + c + '"></div></div></div>';
     }).join('');
-    return '<div class="panel macros-jour">' + rows + '</div>';
+    const extra = [['Sucres', t.sugar, g.sugar, 'g'], ['Sodium', t.sodium, g.sodium, 'mg']].map((x) =>
+      '<div class="row-between macro-extra"><span>' + x[0] + '</span><span class="muted tabnum">' + UI.fmt.n(x[1] || 0) +
+        (x[2] ? ' / ' + UI.fmt.n(x[2]) : '') + ' ' + x[3] + '</span></div>').join('');
+    const resume = MACROS.map((m) => '<span><small><i style="--c:' + TEINTES_MACRO[m.k] + '"></i>' + UI.esc(m.nom) + '</small>' +
+      '<b class="tabnum">' + UI.fmt.n(t[m.k] || 0) + ' g</b></span>').join('');
+    return '<details class="repli macros-pli"' + (macrosOuvertes ? ' open' : '') + '>' +
+      '<summary><span class="macros-ligne">' + resume + '</span><span class="rchev" aria-hidden="true">' + Icon('next', 15) + '</span></summary>' +
+      '<div class="rcorps macros-jour">' + rows + extra + '</div></details>';
+  }
+
+  /* ============================================================
+     Le mini-bilan nutrition
+
+     Le même calcul que la carte Bilan de Santé (js/engines/bilan.js),
+     vu par l'assiette : une ligne pour la semaine, une pour le jour.
+     Un toucher ouvre le détail, chiffres et repères compris.
+     ============================================================ */
+  function nutriDuBilan() {
+    if (!global.Health || !Health.bilan) return null;
+    try { const b = Health.bilan(viewDay); return b && b.nutrition ? b.nutrition : null; } catch (e) { return null; }
+  }
+
+  function bilanNutri() {
+    const n = nutriDuBilan();
+    if (!n) return '';
+    const sem = n.semaine, j = n.jour;
+    if (!j.n && !sem.nJours) return '';
+    const liste = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1] : l[0];
+    let feu = 'neutre', phrase;
+    if (sem.nJours < 3) phrase = 'Note 3 jours pour le bilan de la semaine (' + sem.nJours + ' sur 3)';
+    else if (sem.lignes.length) {
+      feu = 'orange';
+      const t = liste(sem.lignes.slice(0, 2).map((l) => l.titre.toLowerCase()));
+      phrase = t.charAt(0).toUpperCase() + t.slice(1) + ' à surveiller cette semaine';
+    } else { feu = 'vert'; phrase = 'Semaine équilibrée, rien à signaler'; }
+    const jourTxt = !j.n ? 'Rien de noté ce jour'
+      : (j.remarques.length ? 'Ce jour : ' + j.remarques.join(', ')
+        : 'Ce jour : protéines à ' + (j.pctProt || 0) + ' % de l\'objectif');
+    return '<button class="panel nutri-bilan" data-act="bilanNutri">' +
+      '<span class="auj-feu" data-feu="' + feu + '" role="img" aria-label="Bilan nutrition"><i></i></span>' +
+      '<span class="tx"><b>' + UI.esc(phrase) + '</b><small>' + UI.esc(jourTxt) + '</small></span>' +
+      '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
+  }
+
+  function detailNutri() {
+    const n = nutriDuBilan();
+    if (!n) return;
+    const sem = n.semaine;
+    const NIV = { surveiller: 'À surveiller', medecin: 'À montrer à un médecin' };
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px">Bilan nutrition</h2>' +
+      '<p class="mdesc">' + (sem.nJours >= 3 ? sem.nJours + ' jours notés sur les 7 derniers' : 'Pas encore assez de jours notés : il en faut 3 sur 7.') + '</p>' +
+      '<div class="panel bilan2-det" style="margin-top:12px">' +
+        (sem.lignes.length ? sem.lignes.map((l) =>
+          '<div class="b2det" data-niveau="' + l.niveau + '"><span class="b2pt" aria-hidden="true"><i></i></span><div class="b2c">' +
+            '<span class="b2h"><b>' + UI.esc(l.titre) + '</b><span class="b2v tabnum">' + UI.esc(l.valeur) + '</span></span>' +
+            '<small>' + NIV[l.niveau] + ' · ' + UI.esc(l.repere) + '</small><p>' + UI.esc(l.texte) + '</p>' +
+            (l.conseil ? '<p class="b2faire">' + Icon('next', 13) + '<span>' + UI.esc(l.conseil) + '</span></p>' : '') +
+          '</div></div>').join('') : '<p class="b2rien">' + (sem.nJours >= 3 ? 'Rien à surveiller cette semaine.' : 'Le bilan apparaîtra ici.') + '</p>') +
+        (sem.ok.length ? '<div class="b2okliste"><small class="b2eti">Ce qui va bien</small>' + sem.ok.map((x) =>
+          '<div class="b2okl"><span>' + Icon('check', 14) + UI.esc(x.titre) + '</span><span class="tabnum">' + UI.esc(x.valeur) + '</span></div>').join('') + '</div>' : '') +
+        '<p class="b2pied">Repères grand public. Pas un avis médical.</p>' +
+      '</div></div>');
   }
 
   function waterBlock(g) {
@@ -388,29 +454,18 @@
     return '';
   }
 
+  /* Un verdict et deux remplacements : ce qu'on retient. Une
+     ancienne analyse (note sur 10, listes) se lit encore, on n'en
+     garde que ces deux parts. */
   function analysisHtml(a) {
-    const bloc = (title, items, cls, ic) => (items && items.length)
-      ? '<div class="panel" style="margin-top:10px"><h4 style="display:flex;align-items:center;gap:7px;margin-bottom:8px;color:var(--' + cls + ')">' + Icon(ic, 16) + UI.esc(title) + '</h4>' +
-        '<ul style="padding-left:18px">' + items.map((x) => '<li style="margin-bottom:6px;font-size:13.5px">' + UI.esc(x) + '</li>').join('') + '</ul></div>'
-      : '';
-    const swaps = (a.remplacements || []).map((s) =>
-      '<div class="rowitem" style="border-bottom:1px solid var(--hairline)">' +
+    const swaps = (a.remplacements || []).slice(0, 2).map((s) =>
+      '<div class="rowitem">' +
         '<span class="ic">' + Icon('refresh', 16) + '</span>' +
         '<span class="tx"><b>' + UI.esc(s.a_la_place_de) + ' → ' + UI.esc(s.mettre) + '</b><small>' + UI.esc(s.pourquoi || '') + '</small></span>' +
       '</div>').join('');
-
-    return '<div class="panel" style="background:var(--accent-soft)">' +
-        '<div class="row" style="gap:10px;align-items:flex-start">' + Icon('sparkle', 18) +
-        '<div><b style="display:block;margin-bottom:4px">Verdict</b>' +
-        '<p style="font-size:14px;line-height:1.5">' + UI.esc(a.verdict || '') + '</p>' +
-        (a.note != null ? '<div class="tier" data-t="' + (a.note >= 8 ? 'or' : a.note >= 6 ? 'argent' : a.note >= 4 ? 'bronze' : 'lead') + '" style="margin-top:10px">' + Icon('trophy', 14) + a.note + ' / 10</div>' : '') +
-        '</div></div></div>' +
-      bloc('Ce qui va', a.bien, 'ok', 'check') +
-      bloc('Ce qui ne va pas', a.moins_bien, 'warn', 'alert') +
-      (swaps ? '<div class="panel" style="margin-top:10px"><h4 style="margin-bottom:8px">Le même repas, corrige</h4><div class="list" style="box-shadow:none">' + swaps + '</div>' +
-        (a.resultat_corrige ? '<p class="muted" style="font-size:13px;margin-top:10px">' + UI.esc(a.resultat_corrige) + '</p>' : '') + '</div>' : '') +
-      bloc('À ajouter demain', a.a_ajouter, 'info', 'plus') +
-      '<p class="muted" style="font-size:11px;margin-top:10px;text-align:center">Analyse générée par IA. Ce ne sont pas des conseils medicaux.</p>';
+    return '<div class="ia-verdict">' + Icon('sparkle', 17) + '<p>' + UI.esc(a.verdict || '') + '</p></div>' +
+      (swaps ? '<div class="list ia-actions">' + swaps + '</div>' : '') +
+      '<p class="muted" style="font-size:11px;margin-top:10px;text-align:center">Analyse générée par IA. Pas un avis médical.</p>';
   }
 
   /* ============================================================
@@ -459,6 +514,8 @@
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => actions[b.dataset.act] && actions[b.dataset.act]());
     root.querySelectorAll('[data-addslot]').forEach((b) => b.onclick = () => actions.search(b.dataset.addslot));
     root.querySelectorAll('[data-meal]').forEach((b) => b.onclick = () => openMeal(b.dataset.meal));
+    const pli = root.querySelector('.macros-pli');
+    if (pli) pli.addEventListener('toggle', () => { macrosOuvertes = pli.open; });
   }
 
   const actions = {
@@ -470,7 +527,8 @@
     fermerAnalyse: () => { Store.set('ferme.analyse.' + viewDay, true); UI.haptic('light'); render(); },
     fromcodex: () => codexFlow(),
     analyse: () => analyse(),
-    reste: () => quoiManger()
+    reste: () => quoiManger(),
+    bilanNutri: () => { UI.haptic('light'); detailNutri(); }
   };
 
   function guessSlot() {
@@ -1261,18 +1319,13 @@
 
   /* ---------- Analyse du jour ---------- */
   const ANALYSIS_SCHEMA = AI.T.obj({
-    note: AI.T.int('Note de 0 a 10 de la qualite nutritionnelle du jour'),
-    verdict: AI.T.str('Deux phrases maximum, direct, sans flatterie'),
-    bien: AI.T.arr(AI.T.str(''), 'Ce qui a ete bien mange'),
-    moins_bien: AI.T.arr(AI.T.str(''), 'Ce qui pose problème et pourquoi'),
+    verdict: AI.T.str('Deux phrases maximum, direct, sans flatterie, avec le chiffre qui compte'),
     remplacements: AI.T.arr(AI.T.obj({
       a_la_place_de: AI.T.str('Aliment consomme a remplacer'),
       mettre: AI.T.str('Aliment de remplacement concret et courant en France'),
       pourquoi: AI.T.str('Une ligne, avec le gain chiffre si possible')
-    }), 'Deux a quatre remplacements seulement, on garde le même repas'),
-    resultat_corrige: AI.T.str('Ce que la journée serait devenue avec ces changements, avec les calories et protéines estimées'),
-    a_ajouter: AI.T.arr(AI.T.str(''), 'Aliments manquants a ajouter demain')
-  }, ['note', 'verdict', 'bien', 'moins_bien', 'remplacements']);
+    }), 'Exactement deux remplacements, on garde le meme repas')
+  }, ['verdict', 'remplacements']);
 
   async function analyse() {
     if (!AI.available()) return needKey();
@@ -1296,6 +1349,7 @@
       "DETAIL :\n" + detail + "\n\n" +
       "Règles de reponse :\n" +
       "- Ne felicite pas pour rien. Si la journée est médiocre, dis-le.\n" +
+      "- Donne un verdict de deux phrases et exactement deux remplacements, les plus utiles.\n" +
       "- Les remplacements doivent garder le même repas et le même plaisir : on change deux ou trois aliments, on ne remplace pas un burger par une salade.\n" +
       "- Les aliments proposes doivent exister en supermarche francais.\n" +
       "- Chiffre les gains quand c'est possible.\n" +

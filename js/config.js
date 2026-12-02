@@ -46,5 +46,5 @@ window.EVER_CONFIG = {
   foodApi:     'https://world.openfoodfacts.org/api/v2',
 
   appName:    'EVER',
-  appVersion: '12.0.0'
+  appVersion: '12.1.0'
 };

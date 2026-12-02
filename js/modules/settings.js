@@ -101,6 +101,8 @@
         '</div>' +
       '</div>' +
 
+      sectionBrief() +
+
       /* ---- Objectifs ---- */
       '<div class="section" data-sec="objectifs">' +
         '<div class="sechead"><h2 style="font-size:16px">Objectifs</h2></div>' +
@@ -181,6 +183,33 @@
 
     bind();
     Photos.hydrate(root);
+  }
+
+  /* ---- Brief du jour : sections, ordre, leçon, anti-répétition ---- */
+  function sectionBrief() {
+    if (!global.Brief) return '';
+    const c = Brief.config();
+    const nOn = c.ordre.length - c.off.length;
+    const nVus = Brief.historique().length;
+    const doms = Brief.DOMAINES.filter((d) => c.domaines.indexOf(d.id) >= 0).map((d) => d.nom);
+    return '<div class="section" data-sec="brief">' +
+      '<div class="sechead"><h2 style="font-size:16px">Brief du jour</h2></div>' +
+      '<div class="list">' +
+        '<button class="rowitem" data-act="briefSections"><span class="ic">' + Icon('list', 17) + '</span>' +
+          '<span class="tx"><b>Sections et ordre</b><small>' + nOn + ' sur ' + c.ordre.length + ' affichées</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefDomaines"><span class="ic">' + Icon('book', 17) + '</span>' +
+          '<span class="tx"><b>Leçon du jour</b><small>' + UI.esc(doms.length === Brief.DOMAINES.length ? 'Les 5 domaines, à tour de rôle' : doms.join(', ')) + '</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefImport"><span class="ic">' + Icon('upload', 17) + '</span>' +
+          '<span class="tx"><b>Sujets déjà vus</b><small>Importer une liste pour ne pas les revoir</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefOubli"><span class="ic">' + Icon('refresh', 17) + '</span>' +
+          '<span class="tx"><b>Réinitialiser l\'anti-répétition</b><small>' +
+            (nVus ? nVus + ' sujet' + (nVus > 1 ? 's' : '') + ' en mémoire' : 'Aucun sujet en mémoire') + '</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+      '</div>' +
+    '</div>';
   }
 
   /* La pastille de compte : photo si elle existe, initiale sinon. */
@@ -324,6 +353,12 @@
       if (!r) return;
       Store.set('googleClientId', r.id.trim()); render();
     },
+    /* --- Brief du jour --- */
+    briefSections: () => Brief.reglerSections(() => { if (root && root.isConnected) render(); }),
+    briefDomaines: () => Brief.reglerDomaines(() => { if (root && root.isConnected) render(); }),
+    briefImport: async () => { await Brief.importerSujets(); render(); },
+    briefOubli: async () => { await Brief.reinitialiser(); render(); },
+
     clearcache: () => { AI.clearCache(); AI.forget(); UI.toast('Cache vidé'); render(); },
 
     ic3d: async () => {

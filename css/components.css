@@ -2649,7 +2649,9 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
 .banner.warn { border-left-color: var(--warn); }
 .banner.danger { border-left-color: var(--danger); }
 
-/* Les puces de filtre : la sélectionnée prend la couleur pleine. */
+/* Les puces de filtre : la sélectionnée prend la couleur pleine.
+   Son icône suit la couleur du texte de la puce : blanc sur la
+   couleur en clair, encre sur la lentille claire en sombre. */
 .chip.on {
   background: linear-gradient(140deg,
     color-mix(in srgb, var(--accent) 88%, white),
@@ -2657,7 +2659,7 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
   color: #fff;
   box-shadow: 0 5px 14px -8px var(--accent);
 }
-.chip.on svg { color: #fff; }
+.chip.on svg { color: inherit; }
 
 /* ============================================================
    39. PLUS DE BLANC SUR LE CÔTÉ
@@ -3299,9 +3301,38 @@ button.panel.auj-carte:active { transform: scale(.985); }
 .auj-feu[data-feu="vert"] i { background: #34B37A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(52,179,122,.55); }
 .auj-feu[data-feu="orange"] i { background: #E7A23A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(231,162,58,.55); }
 .auj-feu[data-feu="rouge"] i { background: #E4574B; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(228,87,75,.55); }
-.auj-brief { opacity: .7; }
+.auj-brief.inactif { opacity: .7; }
 .auj-brief .tx b { font-size: 15px; }
 .premierpas .tx small { letter-spacing: .07em; }
+
+/* La tenue du jour : la tenue en haut (un toucher ouvre Style), les
+   deux gestes du matin dessous. Portée, la carte tient en une ligne. */
+.panel.auj-tenue:not(.vide) { flex-direction: column; align-items: stretch; gap: 12px; }
+.auj-tenue-haut, .auj-tenue-ligne {
+  display: flex; align-items: center; gap: 14px; min-width: 0;
+  width: 100%; padding: 0; border: 0; background: none;
+  text-align: left; color: inherit; font: inherit; cursor: pointer;
+}
+.auj-tenue-haut:active, .auj-tenue-ligne:active { opacity: .8; }
+.auj-tenue .auj-vis { width: 84px; height: 84px; }
+/* En vignette, les pièces remplissent leur case : pas de marge
+   intérieure qui les réduirait à des pictogrammes. */
+.auj-vis .mosaique { gap: 3px; padding: 3px; }
+.auj-vis .mini { padding: 0; border-radius: 11px; }
+.auj-vis .mini .mvis > .vis3d { inset: 2px; }
+.auj-tenue .tx .auj-sous {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.auj-tenue .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auj-tenue-act { display: flex; gap: 10px; }
+.auj-tenue-act .btn { min-width: 0; }
+.panel.auj-tenue.portee { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; }
+.auj-tenue.portee .auj-tenue-ligne { flex: 1; gap: 12px; }
+.auj-tenue.portee .auj-vis { width: 48px; height: 48px; border-radius: 13px; }
+.auj-tenue.portee .tx b { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+.auj-tenue.portee .tx b svg { width: 15px; height: 15px; flex: none; }
+.auj-tenue.portee .tx .auj-sous { -webkit-line-clamp: 1; }
+.auj-tenue.portee .btn { flex: none; }
 
 /* ---------- 49.7 Moi ---------- */
 .moi { padding-top: 14px; }
@@ -3339,3 +3370,474 @@ button.panel.auj-carte:active { transform: scale(.985); }
   height: auto; min-height: 46px; padding-top: 11px; padding-bottom: 11px; line-height: 1.35;
 }
 :root[data-theme] body .toast.avec-action { padding-right: 8px; }
+
+/* ---------- 50. Brief du jour ----------
+   La carte d'Aujourd'hui (titre, 3 puces) et sa feuille plein écran.
+   Le verre reste neutre ; la couleur n'apparaît que dans le contenu
+   (pastilles de section, numéros, variations). */
+.auj-brief { align-items: flex-start; }
+.auj-brief .auj-chev { align-self: center; }
+.auj-puces { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.auj-puces span {
+  position: relative; padding-left: 13px;
+  font-size: 13px; line-height: 1.35; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.auj-puces span::before {
+  content: ''; position: absolute; left: 1px; top: .55em;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--faint);
+}
+
+/* Les teintes de contenu, une par section */
+[data-teinte="ciel"]   { --t: #4FA8E8; }
+[data-teinte="rose"]   { --t: #E9719E; }
+[data-teinte="violet"] { --t: #9B7CF0; }
+[data-teinte="ambre"]  { --t: #E3A13A; }
+[data-teinte="menthe"] { --t: #2FB487; }
+[data-teinte="bleu"]   { --t: #5E82F0; }
+[data-teinte="nuit"]   { --t: #7D8FD6; }
+[data-teinte="corail"] { --t: #EE7D5E; }
+[data-teinte="vert"]   { --t: #44B97A; }
+
+.brief { padding-top: 26px; padding-bottom: 40px; }
+.brief-tete { padding: 0 4px 6px; }
+.brief-tete small { display: block; font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.brief-tete h2 { font-size: 27px; font-weight: 800; letter-spacing: -.03em; line-height: 1.12; margin-top: 6px; padding-right: 36px; }
+.brief-tete h2::first-letter { text-transform: uppercase; }
+.brief-meta { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.brief-actions { display: flex; gap: 8px; margin-top: 16px; }
+.brief-actions .btn svg { width: 15px; height: 15px; }
+.brief-actions .btn[disabled] { opacity: .6; }
+
+.panel.brief-sec { margin-top: 14px; padding: 16px 16px 15px; border-radius: 22px; }
+.brief-sec-tete { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brief-sec-tete h3 { font-size: 15.5px; font-weight: 750; letter-spacing: -.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-pastille {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--t);
+  background: color-mix(in srgb, var(--t) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 22%, transparent);
+}
+:root[data-theme="dark"] .brief-pastille {
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--t) 34%, transparent), color-mix(in srgb, var(--t) 12%, transparent));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px color-mix(in srgb, var(--t) 30%, transparent);
+}
+.brief-pastille svg { width: 15px; height: 15px; }
+.brief-dom {
+  flex: none; font-size: 11.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px;
+  color: var(--t); background: color-mix(in srgb, var(--t) 14%, transparent);
+}
+.brief-quand { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+
+.brief-items { display: flex; flex-direction: column; margin-top: 10px; }
+.brief-item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%;
+  text-align: left; color: var(--ink); padding: 10px 0 0;
+}
+.brief-items .brief-item + .brief-item { margin-top: 10px; border-top: 1px solid var(--hairline); }
+button.brief-item { background: none; border: 0; font: inherit; cursor: pointer; }
+button.brief-item:active { opacity: .7; }
+.brief-it-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.brief-it-tx b { font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: -.005em; }
+.brief-it-tx > span { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-chev { flex: none; color: var(--faint); align-self: center; display: grid; }
+.brief-chev svg { width: 14px; height: 14px; }
+.brief-appli { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; color: var(--ink); font-weight: 600; }
+.brief-appli svg { flex: none; width: 13px; height: 13px; margin-top: 3px; color: var(--t); }
+.brief-it-tx .brief-appli { color: var(--ink); }
+.brief-note { font-style: normal; font-size: 11.5px; color: var(--muted); }
+.brief-pied-it { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 11.5px; line-height: 1.3; }
+.brief-it-tx > .brief-pied-it { color: var(--muted); }
+.brief-src { color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+a.brief-src { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 2px; }
+.brief-nv {
+  font-size: 10.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 7px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+/* Les 5 idées : numérotées, la seule section à 5 éléments. */
+.brief-num {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; margin-top: -1px;
+  display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--t);
+  background: color-mix(in srgb, var(--t) 15%, transparent);
+}
+.brief-items.idees .brief-item + .brief-item { margin-top: 8px; padding-top: 8px; }
+.brief-items.idees .brief-it-tx b { font-size: 14.5px; }
+.brief-items.idees .brief-it-tx > span { font-size: 13.5px; }
+
+/* Crypto : trois tuiles, la couleur seulement dans la variation. */
+.brief-crypto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.brief-coin {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 11px; border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-3) 45%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .brief-coin {
+  background: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.03));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+.brief-coin small { font-size: 11px; font-weight: 750; letter-spacing: .08em; color: var(--muted); }
+.brief-coin b { font-size: 14.5px; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-var { font-size: 12px; font-weight: 700; }
+.brief-var[data-sens="haut"] { color: #2FA874; }
+.brief-var[data-sens="bas"] { color: #DE5A4E; }
+:root[data-theme="dark"] .brief-var[data-sens="haut"] { color: #5AD39B; }
+:root[data-theme="dark"] .brief-var[data-sens="bas"] { color: #FF8A7E; }
+.brief-coin-src { margin-top: 8px; }
+.brief-crypto + .brief-coin-src + .brief-items { margin-top: 4px; }
+
+/* Les états : en préparation (borné par le délai de l'IA), absent. */
+.brief-attente { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
+.brief-attente i {
+  display: block; height: 11px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--hairline) 0%, var(--hairline-strong) 50%, var(--hairline) 100%);
+  background-size: 200% 100%; animation: brief-reflet 1.4s ease-in-out infinite;
+}
+.brief-attente i.court { width: 58%; }
+@keyframes brief-reflet { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .brief-attente i { animation: none; } }
+.brief-absent { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.brief-rien { margin-top: 20px; text-align: center; }
+
+/* La leçon : insight, erreur commune, action, question active. */
+.brief-lecon { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.brief-duo { display: flex; flex-direction: column; gap: 3px; padding-left: 12px; box-shadow: inset 2px 0 0 var(--hairline-strong); }
+.brief-duo.action { box-shadow: inset 2px 0 0 var(--t); }
+.brief-duo-lab { font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.brief-duo > span:last-child { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-question {
+  padding: 13px 13px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-3) 40%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .brief-question {
+  background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.02));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.1), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+.brief-q-lab { display: block; font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--t); }
+.brief-question p { font-size: 14.5px; font-weight: 650; line-height: 1.4; margin-top: 5px; }
+.brief-champ { display: block; margin: 10px 0 8px; }
+.brief-champ textarea {
+  display: block; width: 100%; min-height: 64px; resize: none; padding: 10px 12px; border-radius: 12px;
+  font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--hairline);
+}
+.brief-champ textarea:focus { outline: none; border-color: var(--hairline-strong); }
+.brief-rep { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.brief-rep span { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-rep .btn { flex: none; min-height: 32px; }
+
+.brief-sources { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 18px 4px 0; font-size: 11.5px; color: var(--muted); }
+.brief-sources > span { width: 100%; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px; }
+.brief-sources a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 2px; }
+.brief-legal { margin: 14px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.brief-regler { margin-top: 10px; }
+
+/* Réglages > Brief du jour : sections et ordre */
+.brief-regl h2 { font-size: 22px; }
+.brief-regl .mdesc { margin-top: 6px; margin-bottom: 14px; }
+.brief-regl-ligne { gap: 10px; }
+.brief-regl-ord { display: flex; gap: 4px; flex: none; }
+.brief-regl-ord .iconbtn { width: 32px; height: 32px; }
+.brief-regl-ligne .tx b { font-size: 14.5px; line-height: 1.25; }
+.brief-regl-ord .iconbtn svg { width: 15px; height: 15px; transform: rotate(90deg); }
+.brief-regl-ord .iconbtn[disabled] { opacity: .3; }
+button.switch { border: 0; padding: 0; cursor: pointer; }
+
+/* La vue « affiche » : la feuille seule, sur papier, en deux
+   colonnes, chaque section avec sa couleur. */
+@media print {
+  @page { margin: 12mm; }
+  body.brief-impression {
+    --ink: #15110F; --ink-2: #3F3936; --muted: #6E6662; --faint: #A39B96;
+    --hairline: rgba(0,0,0,.1); --hairline-strong: rgba(0,0,0,.18);
+    background: #fff; color: #15110F;
+  }
+  body.brief-impression::before, body.brief-impression::after { display: none; }
+  body.brief-impression > :not(#ov) { display: none; }
+  body.brief-impression #ov { position: static; display: block; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body.brief-impression #sheet {
+    position: static; max-width: none; height: auto; max-height: none; overflow: visible;
+    transform: none; opacity: 1; background: #fff; box-shadow: none; border-radius: 0; padding: 0;
+  }
+  html:has(body.brief-impression) { background: #fff; }
+  body.brief-impression #sheet :is(.close, .retourpop, .grabber, .brief-actions, .brief-regler, .brief-champ, [data-rep-ok], [data-rep-modif], .brief-attente, .brief-chev) { display: none; }
+  body.brief-impression #sheet .brief-var[data-sens="haut"] { color: #1F8A5B; }
+  body.brief-impression #sheet .brief-var[data-sens="bas"] { color: #C2412F; }
+  body.brief-impression #sheet .brief { column-count: 2; column-gap: 16px; padding: 0; }
+  body.brief-impression #sheet .brief-tete { column-span: all; padding: 0 0 14px; margin-bottom: 4px; border-bottom: 3px solid #15110F; }
+  body.brief-impression #sheet .brief-tete h2 { font-size: 34px; padding: 0; }
+  body.brief-impression #sheet .brief-sec {
+    break-inside: avoid; margin: 0 0 14px; padding: 12px 13px;
+    background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none;
+    border-radius: 14px; box-shadow: inset 0 4px 0 var(--t, #15110F), inset 0 0 0 1px rgba(0,0,0,.1);
+  }
+  body.brief-impression #sheet .brief-coin { background: #F4F1EF; box-shadow: none; }
+  body.brief-impression #sheet .brief-question { background: #F7F4F2; box-shadow: none; }
+  body.brief-impression #sheet :is(.brief-sources, .brief-legal) { column-span: all; }
+  body.brief-impression #sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* ============================================================
+   50. Bilan v2 : Forme > Santé et Alimentation
+
+   Le feu reste une pastille de verre (.auj-feu), la teinte ne
+   vit que dans les petits disques. Pas de fond coloré, pas de
+   bordure colorée : on lit la phrase, les valeurs et les repères.
+   ============================================================ */
+.panel.bilan2 { padding: 16px 16px 12px; border-radius: 24px; }
+.b2tete { display: flex; align-items: center; gap: 14px; }
+.b2tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.b2tx small { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.b2tx b { font-size: 17px; font-weight: 750; letter-spacing: -.015em; line-height: 1.28; }
+.b2vide { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin-top: 12px; }
+
+.b2lignes { list-style: none; margin: 14px 0 0; padding: 0; }
+.b2l { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hairline); }
+.b2l:first-child { border-top: 0; padding-top: 4px; }
+.b2c { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.b2h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.b2h b { font-size: 14.5px; font-weight: 720; }
+.b2v { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.b2c small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.b2c small em { font-style: normal; font-weight: 700; color: var(--ink-2); }
+
+/* Le point de chaque ligne : un petit verre, la couleur au centre. */
+.b2pt {
+  flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.b2pt i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: inset 0 1px 1px rgba(255,255,255,.45); }
+[data-niveau="surveiller"] > .b2pt i { background: #E7A23A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 8px rgba(231,162,58,.5); }
+[data-niveau="medecin"] > .b2pt i { background: #E4574B; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 8px rgba(228,87,75,.5); }
+:root[data-theme="dark"] .b2pt {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+
+.b2plus {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  margin-top: 6px; padding: 10px 0 2px; border-top: 1px solid var(--hairline);
+  font-size: 13px; font-weight: 650; color: var(--ink-2); text-align: left;
+}
+.b2plus svg { flex: none; width: 14px; height: 14px; color: var(--faint); }
+.b2pied { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+
+/* Le détail (repli « Signaux à surveiller », fiche nutrition). */
+.b2det { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.b2det:first-child { border-top: 0; padding-top: 2px; }
+.b2det p { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin-top: 4px; }
+.b2det .b2faire { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); font-weight: 620; }
+.b2det .b2faire svg { flex: none; margin-top: 3px; width: 13px; height: 13px; }
+.b2rien { font-size: 13.5px; color: var(--ink-2); }
+.b2okliste { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px; }
+.b2eti { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.b2okl { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.b2okl span:first-child { display: flex; align-items: center; gap: 7px; font-weight: 620; }
+.b2okl span:first-child svg { color: var(--muted); }
+.b2okl span:last-child { color: var(--ink-2); white-space: nowrap; }
+.panel.bilan2-det { padding: 14px 16px; border-radius: 22px; }
+
+/* Les quatre tuiles datées : en ligne (illustration, nom, valeur,
+   date) pour que la page tienne en un écran et demi. La date reste
+   discrète, sous la valeur. components.css est chargé avant
+   aurora.css et finition.css : d'où les sélecteurs un peu plus
+   précis que les leurs. */
+.mesures.datees .mesure.avecvis { flex-direction: row; align-items: center; gap: 10px; padding: 12px; border-radius: 22px; }
+.mesures.datees .mesure .mvis3d { width: 44px; height: 44px; }
+.mesures.datees .mesure .mtx { gap: 1px; }
+.mesures.datees .mesure .mtx b { font-size: 19px; }
+.mesure .mtx small.mdate { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+/* Saisir prend la place qu'il lui faut, « + Séance » sa largeur. */
+.section .actsante { grid-template-columns: minmax(0, 1fr) auto 54px; }
+
+/* « Mon sport › » : une ligne de verre qui mène à la page Sport. */
+.panel.ligne-sport {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; color: var(--ink);
+  padding: 12px 14px; border-radius: 22px;
+  transition: transform var(--d-fast) var(--spring);
+}
+.panel.ligne-sport:active { transform: scale(.985); }
+.ligne-sport .auj-ic { width: 40px; height: 40px; border-radius: 13px; }
+.ligne-sport .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ligne-sport .tx b { font-size: 15px; font-weight: 720; }
+.ligne-sport .tx small { font-size: 12.5px; color: var(--muted); }
+
+/* Les replis : une ligne de verre, un chevron qui pivote. */
+.replis { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; }
+.repli {
+  background: var(--surface); border-radius: 20px; box-shadow: var(--sh-1), var(--sh-inset);
+  overflow: hidden;
+}
+.repli > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; min-height: 52px;
+  -webkit-tap-highlight-color: transparent;
+}
+.repli > summary::-webkit-details-marker { display: none; }
+.repli > summary .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.repli > summary .tx b { font-size: 15px; font-weight: 700; }
+.repli > summary .tx small { font-size: 12px; color: var(--muted); }
+.repli .rchev { flex: none; display: grid; color: var(--faint); transition: transform var(--d-fast) var(--spring); }
+.repli[open] > summary .rchev { transform: rotate(90deg); }
+.repli .rcorps { padding: 2px 16px 16px; }
+.repli .rcorps > .section:first-child, .repli .rcorps .tendances + .section { padding-top: 12px; }
+.repli .rcorps .seg.full { margin-top: 0; }
+.repli .rcorps .santelien { box-shadow: var(--sh-inset); }
+
+/* La réponse de l'IA : un verdict, puis des actions numérotées. */
+.ia-verdict { display: flex; gap: 10px; align-items: flex-start; }
+.ia-verdict svg { flex: none; margin-top: 2px; color: var(--muted); }
+.ia-verdict p { font-size: 14px; line-height: 1.5; }
+.list.ia-actions { margin-top: 12px; }
+.ia-actions .ic { font-size: 13px; font-weight: 750; }
+
+/* Alimentation : le mini-bilan en tête, les macros sur une ligne. */
+.panel.nutri-bilan {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--ink);
+  margin-top: 10px; padding: 12px 14px; border-radius: 22px;
+  transition: transform var(--d-fast) var(--spring);
+}
+.panel.nutri-bilan:active { transform: scale(.985); }
+.nutri-bilan .auj-feu { width: 38px; height: 38px; }
+.nutri-bilan .auj-feu i { width: 13px; height: 13px; }
+.nutri-bilan .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nutri-bilan .tx b { font-size: 14.5px; font-weight: 720; line-height: 1.3; }
+.nutri-bilan .tx small { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+
+.repli.macros-pli { margin-top: 12px; }
+.macros-pli > summary { padding: 12px 16px; min-height: 46px; }
+.macros-ligne { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.macros-ligne span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.macros-ligne small { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.macros-ligne i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.macros-ligne b { font-size: 15px; font-weight: 750; color: var(--ink); white-space: nowrap; }
+.repli .rcorps.macros-jour { margin-top: 0; border-radius: 0; padding-top: 4px; }
+.macro-extra { font-size: 13px; }
+.macro-extra span:first-child { font-weight: 700; }
+
+/* ============================================================
+   51. Tenues v2 (docs/PLAN.md, 3A)
+
+   Style > Tenues : la tenue héros tirée de mes tenues, ses deux
+   actions, la rangée des moods du jour ; puis Mes tenues avec le
+   filtre « De saison », l'éditeur unique et les idées de l'IA.
+   La couleur ne vit que dans la carte de la tenue (la teinte de
+   son premier mood) ; tout le reste est en verre neutre.
+   ============================================================ */
+
+/* ---------- 51.1 Pour aujourd'hui ---------- */
+.tj > .secbar { margin-top: 6px; }
+/* La météo en pastille de verre, à droite du titre. */
+.tj-meteo {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 13px 0 11px;
+  border-radius: 999px; font-size: 13px; color: var(--ink-2);
+  background: var(--glass, var(--surface)); box-shadow: var(--glass-rim, var(--sh-inset));
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px)); backdrop-filter: var(--glass-blur, blur(20px));
+}
+.tj-meteo b { font-size: 15px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tj-meteo svg { opacity: .85; }
+.tj-hero {
+  position: relative; display: flex; flex-direction: column; text-align: left; cursor: pointer;
+  border-radius: 30px; overflow: hidden; isolation: isolate; color: #fff;
+  background: radial-gradient(120% 90% at 25% 0%, color-mix(in srgb, var(--g1) 92%, white 8%), var(--g2) 82%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.08), 0 24px 48px -28px var(--g2);
+  transition: transform var(--d-fast) var(--spring);
+}
+.tj-hero:active { transform: scale(.985); }
+.tj-hero:focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: 3px; }
+/* Un reflet en haut, comme une plaque de verre posée sur la teinte. */
+.tj-hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,0) 38%);
+}
+.tj-vis { display: block; height: 240px; padding: 12px 12px 2px; }
+.tj-vis .tphoto, .tj-vis .tphoto img { display: block; width: 100%; height: 100%; border-radius: 22px; object-fit: cover; }
+.tj-vis .mini small { font-size: 11.5px; }
+.tj-tx { display: flex; flex-direction: column; gap: 4px; padding: 12px 20px 20px; min-width: 0; }
+.tj-tx b { font-size: 25px; font-weight: 820; letter-spacing: -.025em; line-height: 1.12; overflow-wrap: anywhere; }
+.tj-pq {
+  margin-top: 4px; font-size: 13.5px; line-height: 1.42; color: rgba(255,255,255,.86);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tj-pq i {
+  font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+  margin-right: 7px; color: rgba(255,255,255,.62);
+}
+/* Le surtitre des moods tient sur une ligne, en points de suspension. */
+.tj-tx .tsur, .tcarte .tsur, .tv2-idee .tsur {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  font-size: 10.5px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; opacity: .85;
+}
+.tj-tx .tsur svg, .tcarte .tsur svg, .tv2-idee .tsur svg { flex: none; }
+.tsur > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Les deux pastilles de verre posées sur le visuel. */
+.tj-badge, .tj-fav {
+  position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 5px; color: #fff;
+  background: linear-gradient(160deg, rgba(255,255,255,.32), rgba(255,255,255,.1));
+  -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.55), 0 8px 18px -10px rgba(0,0,0,.6);
+}
+.tj-badge { top: 22px; left: 22px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 12px; font-weight: 750; }
+.tj-fav { top: 20px; right: 20px; width: 30px; height: 30px; border-radius: 50%; justify-content: center; }
+.tj-fav svg { fill: currentColor; }
+.tcarte .tj-fav { top: 18px; right: 18px; }
+.tj-act { display: flex; gap: 10px; margin-top: 12px; }
+.tj-act .btn { min-width: 0; }
+.tj-moods { margin: -2px 0 6px; }
+.tj-plus { display: flex; justify-content: center; margin-top: 10px; }
+.tj-attente { min-height: 400px; display: grid; place-items: center; text-align: center; }
+
+/* Aucune tenue encore : une carte, une action. */
+.tj-vide { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 26px 20px 20px; }
+.tj-vide-ic {
+  width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px; color: var(--ink);
+  background: var(--glass-strong, var(--surface-2)); box-shadow: var(--glass-rim, var(--sh-inset));
+}
+.tj-vide b { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.tj-vide p { font-size: 13.5px; color: var(--muted); line-height: 1.45; max-width: 30ch; }
+.tj-vide .tj-act { align-self: stretch; flex-direction: column; gap: 8px; margin-top: 12px; }
+.tj-vide > .btn.ghost { margin-top: 2px; }
+.tj-base { margin-top: 22px; }
+.tj-soustitre { font-size: 15px; font-weight: 760; letter-spacing: -.01em; margin-bottom: 4px; }
+
+/* ---------- 51.2 Mes tenues ---------- */
+.tv2-filtres { margin: -2px 0 6px; }
+.tcarte .ttx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* La fiche : saisons et historique sur une ligne discrète. */
+.tv2-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 2px 0 14px; font-size: 13px; color: var(--muted); }
+.tv2-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.tv2-fav.on { color: #F5C451; }
+.tv2-fav.on svg { fill: currentColor; }
+
+/* ---------- 51.3 L'éditeur ---------- */
+.tv2-wrap { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+.champ .lb em { font-style: normal; font-weight: 600; color: var(--faint, var(--muted)); margin-left: 4px; opacity: .8; }
+.chip.tv2-txt { gap: 8px; max-width: 100%; }
+.chip.tv2-txt svg { opacity: .6; }
+
+/* ---------- 51.4 Les idées de l'IA ---------- */
+.tv2-idees { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.tv2-idee { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; }
+.tv2-idee .tsur { color: var(--muted); opacity: 1; max-width: 100%; }
+.tv2-idee b { font-size: 17px; font-weight: 800; letter-spacing: -.015em; }
+.tv2-idee small { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.tv2-idee .btn { margin-top: 6px; align-self: stretch; }
+.tv2-pieces { display: flex; flex-wrap: wrap; gap: 6px; }
+.tv2-pieces i {
+  font-style: normal; font-size: 12.5px; font-weight: 650; padding: 5px 10px; border-radius: 999px;
+  color: var(--ink-2); background: var(--surface-2); box-shadow: var(--sh-inset);
+}
+.tv2-info { display: flex; flex-direction: column; gap: 8px; padding: 18px 4px; text-align: center; }
+.tv2-info b { font-size: 16px; }
+.tv2-info .btn { margin-top: 6px; }
+.brief-pastille.neutre { color: var(--ink-2); background: color-mix(in srgb, var(--surface-3) 60%, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
+:root[data-theme="dark"] .brief-pastille.neutre {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+.brief-pause .brief-absent { margin-top: 8px; }
+.sheet.plein .brief-regl { padding-top: 26px; }

@@ -11,7 +11,7 @@
    Les appels aux API (Gemini, Supabase, météo, Open Food Facts)
    ne sont jamais mis en cache.
    ============================================================ */
-const VERSION = 'ever-v12.0.0';
+const VERSION = 'ever-v12.1.0';
 const SHELL = VERSION + '-shell';
 /* Nom fixe, indépendant de VERSION : les images ne changent pas
    d'une mise en ligne à l'autre, inutile de retélécharger 24 Mo. */
@@ -31,6 +31,7 @@ const CORE = [
   './js/modules/lists.js', './js/modules/activities.js', './js/modules/foodroulette.js',
   './js/modules/gifts.js', './js/modules/media.js', './js/modules/bonsplans.js', './js/modules/city.js',
   './js/modules/outfits.js', './js/modules/profiles.js', './js/modules/stats.js', './js/modules/settings.js',
+  './js/engines/bilan.js', './js/engines/brief.js',
   './js/modules/today.js', './js/modules/moi.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'
 ];

@@ -8,14 +8,15 @@
      2. quatre gestes ronds (Repas, Eau, Mon café, Humeur) ;
      3. l'aperçu de la tenue du jour ;
      4. le bilan (une phrase, kcal et eau restantes) ;
-     5. le brief du jour, annoncé pour bientôt.
+     5. le brief du jour (js/engines/brief.js) : 3 puces d'aperçu,
+        la feuille complète au toucher.
    Une carte vide devient une carte « premier pas », à une seule
    action. Le tout tient en un écran et demi à 390 x 844.
    ============================================================ */
 (function (global) {
   'use strict';
 
-  let root = null, actif = false, detache = null, jeton = 0;
+  let root = null, actif = false, detache = null, detacheBrief = null, jeton = 0;
 
   const jour = () => UI.day.today();
 
@@ -24,20 +25,31 @@
     actif = true;
     render();
     meteo();
+    /* Le choix complet de la tenue (avec l'IA si elle est là). Il ne
+       réécrit `tenuesJour` que si le choix gardé n'est plus à jour :
+       le redessin qui suit ne le relance pas, pas de boucle. */
+    if (global.Outfits && Outfits.choisir) Promise.resolve().then(() => Outfits.choisir()).catch(() => {});
     /* Ce qui change ailleurs (un repas, un verre d'eau, la ville, la
        tenue composée) se voit ici sans recharger. */
-    const suivis = /^(coll:meals|coll:healthDays|coll:garments|setting:water\.|setting:tenuesJour|setting:place|place$)/;
+    const suivis = /^(coll:meals|coll:healthDays|coll:garments|coll:outfits|setting:water\.|setting:tenuesJour|setting:place|place$)/;
     let attente = null;
     detache = Store.on('*', (evt) => {
       if (!actif || !suivis.test(evt)) return;
       clearTimeout(attente);
       attente = setTimeout(() => { if (actif) { render(); meteo(); } }, 60);
     });
+    /* Le brief arrive en deux temps (sans IA, puis avec) : seule sa
+       carte se redessine. */
+    if (global.Brief) {
+      detacheBrief = Brief.on(() => { if (actif) majBrief(); });
+      Brief.preparer();
+    }
   }
 
   function unmount() {
     actif = false;
     if (detache) { detache(); detache = null; }
+    if (detacheBrief) { detacheBrief(); detacheBrief = null; }
   }
 
   function render() {
@@ -128,33 +140,51 @@
 
   const litres = (ml) => (Math.round(ml / 100) / 10).toLocaleString('fr-FR') + ' L';
 
-  /* ---------- 3. La tenue du jour (aperçu) ---------- */
+  /* ---------- 3. La tenue du jour (aperçu) ----------
+     Style choisit parmi mes tenues enregistrées ; ici on montre la
+     première, ses moods, pourquoi elle, et les deux gestes du matin.
+     Une fois portée, la carte se replie en une ligne. */
   function carteTenue() {
-    const n = global.Outfits && Outfits.nbPieces ? Outfits.nbPieces() : 0;
-    if (n < 3) {
-      return premierPas('#/style/penderie', 'shirt', 'Enregistre 3 vêtements',
-        'EVER composera ta tenue du jour avec ce que tu as, selon la météo.');
+    if (!global.Outfits || !Outfits.duJour) return '';
+    if (Outfits.nbTenues && Outfits.nbTenues() === 0) {
+      return premierPas('#/style/tenues', 'shirt', 'Enregistre ta première tenue',
+        'Chaque matin, EVER choisira parmi elles selon la météo.');
     }
-    const tenues = Outfits.duJour ? Outfits.duJour() : null;
-    if (!tenues) {
+    let tenues = null;
+    try { tenues = Outfits.duJour(); } catch (e) { tenues = null; }
+    if (!tenues || !tenues.length) {
       return '<button class="panel auj-carte auj-tenue vide" data-go="#/style/tenues">' +
         '<span class="auj-ic">' + Icon('shirt', 22) + '</span>' +
         '<span class="tx"><small>Tenue du jour</small><b>Ta tenue t\'attend</b>' +
-        '<span class="auj-sous">Style la compose avec ta penderie et la météo.</span></span>' +
+        '<span class="auj-sous">Style la choisit parmi tes tenues, selon la météo.</span></span>' +
         '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
     }
     const t = tenues[0];
-    const mood = (SEED.MOODS || []).find((m) => m.id === t.mood) || {};
-    const nb = (t.pieces || []).length;
-    const noms = (t.pieces || []).slice(0, 3).map((p) => (typeof p === 'string' ? p : p.nom)).filter(Boolean);
-    return '<button class="panel auj-carte auj-tenue" data-go="#/style/tenues">' +
-      '<span class="auj-vis">' + (Outfits.visuel ? Outfits.visuel(t) : '') + '</span>' +
-      '<span class="tx"><small>Tenue du jour' + (mood.nom && mood.nom !== t.nom ? ' · ' + UI.esc(mood.nom) : '') + '</small>' +
-        '<b>' + UI.esc(t.nom || mood.nom || 'Ta tenue') + '</b>' +
-        '<span class="auj-sous">' + UI.esc(noms.join(', ')) + (nb > noms.length ? '…' : '') + '</span>' +
-        (tenues.length > 1 ? '<span class="auj-plus">' + (tenues.length - 1) + ' autre' + (tenues.length > 2 ? 's' : '') + ' dans Style</span>' : '') +
-      '</span>' +
-      '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
+    const moods = (t.moods || (t.mood ? [t.mood] : [])).map((id) => ((SEED.MOODS || []).find((m) => m.id === id) || {}).nom).filter(Boolean);
+    const nom = t.nom || moods[0] || 'Ta tenue';
+    if (t.porte) {
+      return '<div class="panel auj-carte auj-tenue portee">' +
+        '<button class="auj-tenue-ligne" data-go="#/style/tenues" aria-label="' + UI.attr('Tenue du jour : ' + nom + ', portée aujourd\'hui') + '">' +
+          '<span class="auj-vis">' + (Outfits.visuel ? Outfits.visuel(t) : '') + '</span>' +
+          '<span class="tx"><small>Tenue du jour</small><b>Portée aujourd\'hui ' + Icon('check', 15) + '</b>' +
+            '<span class="auj-sous">' + UI.esc(nom) + '</span></span>' +
+        '</button>' +
+        '<button class="btn sm" data-tenue="changer">Changer</button></div>';
+    }
+    const seule = tenues.length < 2;
+    return '<div class="panel auj-carte auj-tenue">' +
+      '<button class="auj-tenue-haut" data-go="#/style/tenues" aria-label="' + UI.attr('Voir la tenue du jour : ' + nom) + '">' +
+        '<span class="auj-vis">' + (Outfits.visuel ? Outfits.visuel(t) : '') + '</span>' +
+        '<span class="tx"><small>' + UI.esc(moods.length ? moods.join(' · ') : 'Tenue du jour') + '</small>' +
+          '<b>' + UI.esc(nom) + '</b>' +
+          (t.pourquoi ? '<span class="auj-sous">' + UI.esc(t.pourquoi) + '</span>' : '') +
+        '</span>' +
+        '<span class="auj-chev">' + Icon('next', 16) + '</span>' +
+      '</button>' +
+      '<div class="auj-tenue-act">' +
+        '<button class="btn primary sm grow" data-tenue="porter" data-id="' + UI.attr(t.id || '') + '">' + Icon('check', 15) + 'Je la porte</button>' +
+        '<button class="btn sm grow" data-tenue="autre"' + (seule ? ' disabled' : '') + '>' + Icon('refresh', 15) + 'Une autre</button>' +
+      '</div></div>';
   }
 
   /* ---------- 4. Le bilan ---------- */
@@ -171,36 +201,65 @@
     const eau = Food.water ? Food.water() : Store.get('water.' + jour(), 0);
     const eauReste = Math.max(0, (g.water || 2500) - eau);
 
-    let L = [];
-    try { L = global.Health && Health.bilan ? Health.bilan() : []; } catch (e) { L = []; }
-    const mauvais = L.filter((x) => x.etat === 'mauvais'), moyens = L.filter((x) => x.etat === 'moyen');
-    const noms = (l) => l.map((x) => String(x.titre || '').toLowerCase()).filter(Boolean);
-    const liste = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1] : l[0];
-    let feu = 'neutre', phrase;
-    if (mauvais.length) { feu = 'rouge'; phrase = 'À surveiller : ' + liste(noms(mauvais.slice(0, 2))) + '.'; }
-    else if (moyens.length) { feu = 'orange'; phrase = 'Correct, ' + liste(noms(moyens.slice(0, 2))) + ' à surveiller.'; }
-    else if (L.length) { feu = 'vert'; phrase = 'Bonne semaine, rien à signaler.'; }
-    else phrase = mange ? 'Ta journée se remplit.' : 'Rien de noté aujourd\'hui pour l\'instant.';
+    /* Health.bilan rend toujours le bilan du moteur js/engines/bilan.js
+       ({ niveau, titre, vide }), même vide ou en erreur. */
+    let B = null;
+    try { B = global.Health && Health.bilan ? Health.bilan() : null; } catch (e) { B = null; }
+    let feu = 'neutre', phrase = null;
+    if (B && !B.vide && B.titre) {
+      feu = { ok: 'vert', surveiller: 'orange', medecin: 'rouge' }[B.niveau] || 'neutre';
+      phrase = String(B.titre);
+    }
+    if (!phrase) phrase = mange ? 'Ta journée se remplit.' : 'Rien de noté aujourd\'hui pour l\'instant.';
 
+    /* Une ligne courte, qui tient sans laisser un mot seul. */
     const kcal = reste >= 0
-      ? UI.fmt.n(reste) + ' kcal restantes'
+      ? 'Reste ' + UI.fmt.n(reste) + ' kcal'
       : UI.fmt.n(-reste) + ' kcal au-dessus';
-    const libelles = { rouge: 'à surveiller', orange: 'moyen', vert: 'bon', neutre: 'pas encore de tendance' };
+    const eauTxt = eauReste > 0 ? (reste >= 0 ? '' : 'encore ') + litres(eauReste) + ' d\'eau' : 'eau : objectif atteint';
+    const libelles = { rouge: 'à montrer à un médecin', orange: 'à surveiller', vert: 'rien à signaler', neutre: 'pas encore de tendance' };
     return '<button class="panel auj-carte auj-bilan" data-go="#/forme/sante">' +
       '<span class="auj-feu" data-feu="' + feu + '" role="img" aria-label="Tendance : ' + libelles[feu] + '"><i></i></span>' +
       '<span class="tx"><small>Bilan du jour</small><b>' + UI.esc(phrase) + '</b>' +
-        '<span class="auj-sous tabnum">' + kcal + ' · ' + litres(eauReste) + ' d\'eau à boire</span>' +
+        '<span class="auj-sous tabnum">' + kcal + ' · ' + eauTxt + '</span>' +
         '<span class="auj-note">Une lecture de tendance, pas un avis médical.</span></span>' +
       '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
   }
 
-  /* ---------- 5. Le brief du jour : bientôt ---------- */
+  /* ---------- 5. Le brief du jour ----------
+     Titre, 3 puces d'aperçu et un chevron ; un toucher ouvre la
+     feuille complète. Sans le moteur, l'ancienne carte d'attente. */
   function carteBrief() {
-    return '<div class="panel auj-carte auj-brief" aria-disabled="true">' +
+    if (!global.Brief) {
+      return '<div class="panel auj-carte auj-brief inactif" aria-disabled="true">' +
+        '<span class="auj-ic">' + Icon('book', 20) + '</span>' +
+        '<span class="tx"><small>Brief du jour</small><b>Bientôt ici</b>' +
+          '<span class="auj-sous">Météo, tenue, une leçon et ce soir, en une minute de lecture.</span></span>' +
+        '</div>';
+    }
+    let puces = [];
+    try { puces = Brief.apercu(); } catch (e) { puces = []; }
+    const jourNom = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
+    return '<button class="panel auj-carte auj-brief" data-brief>' +
       '<span class="auj-ic">' + Icon('book', 20) + '</span>' +
-      '<span class="tx"><small>Brief du jour</small><b>Bientôt ici</b>' +
-        '<span class="auj-sous">Météo, tenue, une leçon et ce soir, en une minute de lecture.</span></span>' +
-      '</div>';
+      '<span class="tx"><small>Brief du jour · 3 min</small><b>Ton brief · ' + UI.esc(jourNom) + '</b>' +
+        (puces.length
+          ? '<span class="auj-puces">' + puces.map((p) => '<span>' + UI.esc(p) + '</span>').join('') + '</span>'
+          : '<span class="auj-sous">Météo, tenue, une leçon et ce soir, en trois minutes.</span>') +
+      '</span>' +
+      '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
+  }
+
+  function majBrief() {
+    if (!root) return;
+    const c = root.querySelector('.auj-brief');
+    if (!c) return;
+    c.outerHTML = carteBrief();
+    lierBrief();
+  }
+  function lierBrief() {
+    const b = root.querySelector('[data-brief]');
+    if (b) b.onclick = () => { UI.haptic('light'); Brief.ouvrir(); };
   }
 
   /* Une carte « premier pas » : une seule action, qui disparaît une
@@ -223,6 +282,14 @@
       else if (g === 'cafe') { UI.haptic('light'); App.go('#/manger/cafe'); }
       else if (g === 'humeur') { UI.haptic('light'); if (global.Health && Health.saisir) Health.saisir(); }
     });
+    root.querySelectorAll('[data-tenue]').forEach((b) => b.onclick = (ev) => {
+      ev.stopPropagation();
+      const a = b.dataset.tenue;
+      if (a === 'porter') Outfits.porter(b.dataset.id || undefined);
+      else if (a === 'autre') Outfits.autre();
+      else if (a === 'changer') { UI.haptic('light'); if (Outfits.changer) Outfits.changer(); else App.go('#/style/tenues'); }
+    });
+    lierBrief();
     const lieu = root.querySelector('[data-act="lieu"]');
     if (lieu) lieu.onclick = () => {
       UI.haptic('light');

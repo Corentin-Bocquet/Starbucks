@@ -42,11 +42,11 @@ sous-navigation en verre, collée sous la barre du haut.
 
 | Univers | Segments | Contenu |
 |---|---|---|
-| **Aujourd'hui** (soleil) | aucun | L'accueil : lieu et météo, quatre gestes (Repas, Eau +250 ml, Mon café, Humeur), aperçu de la tenue du jour, bilan du jour (pas un avis médical), brief du jour (bientôt). Il résume et renvoie vers l'écran propriétaire, sans rien dupliquer |
+| **Aujourd'hui** (soleil) | aucun | L'accueil : lieu et météo, quatre gestes (Repas, Eau +250 ml, Mon café, Humeur), tenue du jour (Je la porte, Une autre), bilan du jour (pas un avis médical), brief du jour. Il résume et renvoie vers l'écran propriétaire, sans rien dupliquer |
 | **Manger** (fourchette et couteau) | Recettes · Café · Bar · Délices | 22 recettes de famille ; 103 boissons Starbucks en millilitres et réglages De'Longhi ; 134 cocktails aux dosages IBA, bar à cocher, liste de courses ; la roue « Qu'est-ce qu'on mange ? » |
 | **Sortir** (boussole) | Idées · Ville · Films · Cadeaux | Activités et humeurs ; guide de ville et **bons plans de la semaine** en tête ; films et séries ; cadeaux, avec la grille « Pour qui ? » et une fiche par proche |
-| **Style** (t-shirt) | Tenues · Penderie | La tenue du jour selon la météo puis Mes tenues ; la penderie en photos |
-| **Forme** (cœur) | Alimentation · Santé | Journal, macros, scan de repas, eau ; Apple Santé, tendances, bilan. **Mon sport** est une page sous Santé |
+| **Style** (t-shirt) | Tenues · Penderie | La tenue du jour, choisie parmi mes tenues selon la météo et le mood, puis Mes tenues ; la penderie en photos |
+| **Forme** (cœur) | Alimentation · Santé | Journal, macros, scan de repas, eau, mini-bilan de la semaine ; le bilan santé d'abord, puis Apple Santé et les tendances en replis. **Mon sport** est une page sous Santé |
 
 **Moi**, la bulle avatar en haut à droite : le compte, **Progression**
 (ex-Paliers), **Partage et listes** (ex-Profils), toutes les sections des
@@ -63,6 +63,80 @@ les segments et les rubriques de Moi, avec les mots du quotidien (« muscu »,
 - **3 IDÉES** : trois propositions, et la roue tranche si on hésite
 
 **Et une quatrième, par l'humeur** : six états en haut de Sortir > Idées.
+
+### Aujourd'hui > Brief du jour
+
+La « newsletter » du matin, lue dans l'app en trois minutes
+(`js/engines/brief.js`). La carte d'Aujourd'hui en montre trois puces ;
+un toucher ouvre la feuille complète.
+
+- **Deux couches.** La première, sans IA, s'affiche tout de suite :
+  météo et tenue, ta forme (bilan, kcal et eau restantes), crypto par
+  CoinGecko (API publique, sans clé, cours gardé dix minutes) et tes
+  proches à quatorze jours. La seconde, avec l'IA, tient en un seul appel
+  groupé par jour, à partir de 6 h : le fait prouvé, la leçon (cinq
+  domaines en rotation, avec sa question), les indices boursiers, le monde, ce soir
+  et cinq idées atypiques.
+- **Chaque section a son état.** Une section IA en panne montre sa version
+  de la veille, datée, ou « Revient demain » : jamais de sablier sans fin.
+  Après un échec, une nouvelle tentative au plus par heure, trois par jour.
+- **Stockage.** `brief.<date>` garde le brief IA du jour sur l'appareil
+  (huit jours, jamais synchronisé : préfixe `brief.` dans
+  `LOCAL_PREFIX`). `briefHistory` retient les titres déjà donnés pour ne
+  pas se répéter, `briefReponses` les réponses aux questions de la leçon,
+  `briefConfig` les sections actives, leur ordre et les domaines.
+- **Vue Affiche** : le bouton *Affiche* de la feuille ouvre une mise en
+  page imprimable (ou en PDF depuis le partage de Safari).
+- **Réglages > Brief du jour** (`#/moi/reglages/brief`) : sections à
+  afficher et leur ordre, domaines de la leçon, oubli de l'historique.
+
+### Style > Tenues
+
+- **Moods et saisons multiples.** Une tenue porte un ou plusieurs moods
+  (Chill, Soirée, Classe, Old money, Sport) et une ou plusieurs saisons,
+  suggérées d'après la chaleur des pièces. Les anciennes tenues à un seul
+  `mood` sont lues telles quelles ; `outfitsSchema` (2) marque la migration.
+- **La tenue du jour est choisie parmi les tenues enregistrées**, jamais
+  inventée. Un pré-score local classe les tenues (météo et ressenti,
+  saison, mood du jour, variété), puis l'IA choisit parmi les huit
+  premières avec un identifiant en `enum` strict et donne son pourquoi en
+  une ligne. Sans IA, en cas de délai dépassé ou de réponse hors liste,
+  c'est le premier du pré-score : aucune tenue fantôme. Le choix du jour
+  est gardé dans `tenuesJour` et ne bouge que si la météo, le mood ou les
+  tenues changent.
+- **Je la porte** ajoute une entrée à l'historique (famille Tenues des
+  statistiques, anti-répétition) et la date du dernier port, annulable
+  cinq secondes. **Une autre** passe à la candidate suivante sans rappeler
+  l'IA. Les deux gestes existent aussi sur la carte d'Aujourd'hui, qui se
+  replie en une ligne « Portée aujourd'hui · Changer » une fois la tenue
+  notée.
+- **Mood du jour** en puces (`tenueMoodJour`, pour la journée) et filtre
+  **De saison** dans Mes tenues (`tenuesDeSaison`).
+- **Un seul éditeur** pour créer et modifier : nom, moods, saisons, pièces
+  par catégorie. **Proposer une combinaison** compose une tenue avec la
+  penderie, dans le ton du jour ; **Idées (IA)** propose des tenues à partir
+  de la penderie ou des achats à envisager, à garder d'un toucher.
+
+### Forme > Santé
+
+- **Le bilan d'abord.** `js/engines/bilan.js` est une fonction pure : les
+  journées, les repas, le moral et les objectifs en entrée, un feu, une
+  phrase et au plus trois lignes vérifiables en sortie (valeur et repère,
+  par exemple « 138/86 mmHg, repère : sous 130/85 »).
+- **Ses règles**, dans l'ordre de lecture : tension, cœur au repos,
+  oxygène, perte de poids rapide, moral, récupération, sommeil, stress,
+  calories, alcool, protéines, sel, sucres, fibres, effort, pas, lien
+  social. Une règle sans données se tait : ni zéro, ni « pas de données ».
+  Deux niveaux seulement : « à surveiller », et « à montrer à un médecin »
+  quand un repère grand public est franchi.
+- **Replis** sous le bilan : Tendances, Explique-moi (IA), Signaux à
+  surveiller, Sources et données. Un repli ouvert le reste.
+- **IA réduite** : une seule demande, à la main, qui rend un verdict et
+  trois actions à partir du bilan déjà calculé.
+- **Mini-bilan Alimentation** : en tête du journal, une ligne sur la
+  semaine (fibres, sel, sucres, protéines par kilo, calories trop basses)
+  et la remarque du jour ; le détail s'ouvre au toucher.
+- **Pas un avis médical**, écrit sous chaque bilan. Jamais de diagnostic.
 
 ---
 
@@ -338,6 +412,8 @@ js/
     reco.js             scoring : note, distance, météo, saison, horaire
     context.js          lieu, météo, saison, moment
     events.js           événements du moment, jamais périmés
+    bilan.js            bilan santé et nutrition, fonction pure
+    brief.js            brief du jour, en deux couches
   data/
     codex.data.js       les 146 recettes, extraites telles quelles
     codex.config.js     assistant en trois étapes, palettes, héros
@@ -503,6 +579,15 @@ mètres.
 
 **Cal.** Le calendrier intelligent : conflits, créneaux libres, temps
 restant, et filtrage des propositions qui ne rentrent pas dans la journée.
+
+**Bilan.** `Bilan.calculer(entrée)` rend `{ niveau, titre, lignes, autres,
+ok, nJours, vide, nutrition }`. Sans accès au stockage : testable dans node
+(`module.exports`). Santé, Alimentation, Aujourd'hui et le brief lisent tous
+`Health.bilan()`, qui l'appelle.
+
+**Brief.** `Brief.preparer()` calcule la couche sans IA et lance l'appel IA
+du jour s'il est dû ; `Brief.on(fn)` prévient à chaque étape,
+`Brief.apercu()` donne les trois puces, `Brief.ouvrir()` la feuille.
 
 **AI.** Trois entrées : `ask` pour du texte, `json` pour une réponse
 structurée garantie par schéma, `vision` pour les images. Cache par empreinte

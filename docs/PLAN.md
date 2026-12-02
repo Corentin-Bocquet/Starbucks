@@ -267,6 +267,10 @@ Dépend de la phase 1B (sticky, retour, `unmount`).
 
 ## PHASE 3 — Demandes du propriétaire
 
+> **Faite en v12.1.0** : 3A (moods et saisons multiples, tenue du jour choisie parmi mes tenues avec pré-score puis IA à `enum` strict, Je la porte et Une autre jusque sur Aujourd'hui), 3B (moteur `js/engines/bilan.js`, bilan d'abord dans Santé, mini-bilan dans Alimentation) et 3C (`js/engines/brief.js`, deux couches, Réglages > Brief du jour).
+>
+> Reste à faire : reprendre la charge d'entraînement dans Sport ; déplacer « Mes données » de Santé vers Réglages > Données ; les saisons de séries et la section « Il y a X ans » du brief ne sont pas faites ; la couche IA du brief doit rester derrière le proxy sécurisé (`ever-ai`), jamais avec une clé dans l'app.
+
 ### 3A. Tenues : moods multiples, saisons, tenue du jour choisie parmi MES tenues
 
 Fichier : `js/modules/outfits.js`. Aucune migration SQL : c'est du JSON dans `user_collections`.

@@ -549,6 +549,7 @@
     { t: 'Moi', g: 'moi', h: '#/moi', m: 'compte profil avatar' },
     { t: 'Progression', g: 'moi', h: '#/moi/paliers', m: 'paliers stats xp quetes ligue badges six tasses rang' },
     { t: 'Partage et listes', g: 'moi', h: '#/moi/profils', m: 'profils partage listes partagees code rejoindre' },
+    { t: 'Brief du jour', g: 'moi', h: '#/moi/reglages/brief', m: 'newsletter brief lecon fait prouve marches crypto anti repetition' },
     { t: 'Réglages', g: 'moi', h: '#/moi/reglages', m: 'parametres options' },
     { t: 'Compte', g: 'moi', h: '#/moi/reglages/compte', m: 'connexion se connecter synchroniser deconnecter pseudo' },
     { t: 'Intelligence artificielle', g: 'moi', h: '#/moi/reglages/ia', m: 'ia gemini cle tmdb google agenda icones 3d portrait ma photo' },

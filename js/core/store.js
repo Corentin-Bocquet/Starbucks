@@ -30,7 +30,7 @@
     'aiCache', 'aiJournal', 'aiModels', 'imgQuota', 'googleDayCache',
     'lastTab', 'portraitPhoto'
   ]);
-  const LOCAL_PREFIX = ['bq.', 'img.', 'dernier.'];
+  const LOCAL_PREFIX = ['bq.', 'img.', 'dernier.', 'brief.'];
   function localOnly(key) {
     const k = String(key || '');
     return k.charAt(0) === '_' || LOCAL_ONLY.has(k) || LOCAL_PREFIX.some((p) => k.indexOf(p) === 0);
