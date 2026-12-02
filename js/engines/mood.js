@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Moteur des humeurs
+   EVER · Moteur des humeurs
 
    Traduit « je me sens comme ça » en « voilà quoi faire », en
    appliquant une règle non négociable : trois des six tasses ne se
@@ -62,8 +62,8 @@
       }));
 
     /* 2. Les activités de la ville qui vont dans le même sens.
-       Elles gardent leur ancrage local — bar du Touquet, spa de
-       Méribel — mais restent soumises à la même règle sociale. */
+       Elles gardent leur ancrage local (bar du Touquet, spa de
+       Méribel) mais restent soumises à la même règle sociale. */
     if (opts.city !== false) {
       const kindsUtiles = new Set(list.map((s) => s.kind));
       const locales = Store.all('activities')
@@ -117,11 +117,11 @@
      proposé sous « humeur-tire », qui sert seulement à varier les
      propositions. L'équilibre des tasses et l'alerte « jours sans
      voir personne » ne lisent que « humeur », réservé à ce qui a été
-     fait (logFait, appelé par un futur bouton « On y va »). */
+     fait (logFait, appelé par « On y va » sur la carte résultat). */
   function payload(etatId, source) {
     const e = etat(etatId);
     return {
-      id: source.id, label: source.nom,
+      id: source.id, label: source.nom, kind: source.kind,
       etat: etatId, molecule: e ? e.molecule : null,
       avecQuelquun: !!source.avecQuelquun
     };

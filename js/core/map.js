@@ -1,10 +1,10 @@
 /* ============================================================
-   EVER — Choisir un lieu sur une carte
+   EVER · Choisir un lieu sur une carte
 
    Leaflet + tuiles OpenStreetMap : gratuit, sans clé, sans compte.
    La carte reste dans l'application : on cherche, on déplace, on
    zoome, on pose le marqueur, on valide. Le géocodage inverse passe
-   par Nominatim, qui demande un usage raisonnable — on ne l'appelle
+   par Nominatim, qui demande un usage raisonnable : on ne l'appelle
    donc qu'au relâchement du marqueur, jamais pendant le glissement.
    ============================================================ */
 (function (global) {

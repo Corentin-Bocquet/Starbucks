@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Guide de ville
+   EVER · Guide de ville
 
    Un Routard court, ecrit a la demande pour la ville choisie, la
    saison en cours et la date du jour. Ce n'est pas une
@@ -11,7 +11,7 @@
 (function (global) {
   'use strict';
 
-  let root = null, city = null, data = null;
+  let root = null, city = null, data = null, niveau2 = false;
 
   const SECTIONS = [
     { k: 'a_savoir',      nom: 'À savoir',            icon: 'info',    art: 'livre',      type: 'list',   ph: 'ic-savoir' },
@@ -56,6 +56,9 @@
        on garde ainsi son vrai nom, avec ses accents. */
     const pl = Ctx.place();
     city = (!slug || (pl && pl.name && villeSlug(pl.name) === villeSlug(unslug(slug)))) ? (pl.name || 'Le Touquet') : unslug(slug);
+    /* Une autre ville s'ouvre en page de niveau 2 : son nom est déjà
+       le titre de la barre du haut, l'en-tête ne le répète pas. */
+    niveau2 = city !== (pl && pl.name);
     load();
   }
   const unslug = (s) => ({ 'le-touquet': 'Le Touquet', 'meribel': 'Méribel' })[s] || s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
@@ -63,12 +66,36 @@
   function load() {
     const season = UI.day.season();
     const cached = Store.get(cacheKey(city, season), null);
-    data = cached ? cached.data : null;
-    render(cached ? cached.at : null);
-    if (!data) generate();
+    perime = false; majRatee = false; dataAt = null;
+    if (cached) { data = cached.data; render(cached.at); return; }
+    /* Plan B : un guide déjà écrit pour cette ville (une autre saison,
+       un autre « avec qui ») s'affiche tout de suite, daté, pendant
+       que le nouveau s'écrit. Si l'IA ne répond pas, il reste. */
+    const ancien = guideEnCache(city);
+    data = ancien ? ancien.data : null;
+    perime = !!ancien;
+    render(ancien ? ancien.at : null);
+    generate();
+  }
+  let perime = false, majRatee = false;
+  function guideEnCache(nom) {
+    const pre = 'ever.v1.s.guide:' + String(nom).toLowerCase() + ':';
+    let best = null;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.indexOf(pre) !== 0) continue;
+        const v = JSON.parse(localStorage.getItem(k));
+        if (v && v.data && (!best || v.at > best.at)) best = v;
+      }
+    } catch (e) { /* stockage indisponible : pas de plan B */ }
+    return best;
   }
 
+  let dataAt = null;
   function render(at) {
+    if (at) dataAt = at;
+    at = at || dataAt;
     if (!data) {
       root.innerHTML = '<div class="wrap">' + header() +
         '<div class="section"><div class="panel" style="text-align:center;padding:30px 18px">' +
@@ -95,9 +122,11 @@
 
     root.innerHTML = '<div class="wrap">' +
       header() +
-      (at ? '<div class="section" style="padding-bottom:0"><div class="banner" style="padding:9px 12px;font-size:12px">' +
-        Icon('clock', 16) + '<span>Guide écrit le ' + UI.esc(UI.fmt.date(at)) + ' pour la saison en cours. ' +
-        'Vérifie les horaires avant de te déplacer.</span></div></div>' : '') +
+      (at ? '<div class="section" style="padding-bottom:0"><p class="ville-date">' +
+        Icon('clock', 14) + '<span>' + (perime
+          ? 'Guide du ' + UI.esc(UI.fmt.date(at)) + ', écrit pour une autre saison. ' + (AI.available() && !majRatee ? 'Mise à jour en cours…' : 'Mise à jour impossible pour l\'instant.')
+          : 'Guide écrit le ' + UI.esc(UI.fmt.date(at)) + '. Vérifie les horaires avant de te déplacer.') +
+        '</span></p></div>' : '') +
       ZONE +
       fiveThings() +
       mustSee() +
@@ -109,8 +138,9 @@
         }))) +
       '</div>' +
       Portes.section('', [
-        { act: 'roue',    nom: 'Tourner ici', sub: 'Une activité au hasard', ph: 'boussole' },
-        { act: 'refresh', nom: 'Actualiser',  sub: at ? UI.fmt.dateShort(at) : 'Réécrire le guide', ph: 'actualiser' }
+        { act: 'roue',     nom: 'Tourner ici',  sub: 'Dans le guide', ph: 'boussole' },
+        { act: 'adresses', nom: 'Mes adresses', sub: nbAdresses(), ph: 'lieu' },
+        { act: 'refresh',  nom: 'Actualiser',   sub: at ? 'Écrit le ' + UI.fmt.dateShort(at) : 'Réécrire le guide', ph: 'actualiser' }
       ]) +
       '<div class="section" style="padding-top:0"><p class="muted" style="font-size:11px;line-height:1.5">' +
       'Guide écrit par IA. Les horaires et les établissements changent.</p></div>' +
@@ -134,7 +164,7 @@
     const z = root.querySelector('[data-bonsplans]');
     if (!z || !global.BonsPlans) return;
     const p = Ctx.place();
-    BonsPlans.monter(z, city, p && p.name === city ? p : null, (c) => { city = c.name; load(); });
+    BonsPlans.monter(z, city, p && p.name === city ? p : null, (c) => { city = c.name; niveau2 = false; load(); });
   }
 
   /* Une section du guide, dans sa pop-up. Les lieux y sont des
@@ -217,15 +247,18 @@
     });
   }
 
+  /* La ville, puis la pastille Lieu + rayon : la même feuille que
+     dans Idées et sur Aujourd'hui, une seule source pour le lieu. */
   function header() {
-    return '<div class="section" style="padding:16px 0 0">' +
-      '<div class="row-between">' +
-        '<div><b style="font-size:24px;letter-spacing:-.03em;display:block">' + UI.esc(city) + '</b>' +
-        '<small class="muted">Guide · ' + UI.esc(SAISON[UI.day.season()] || UI.day.season()) + '</small></div>' +
-        '<button class="tbtn" data-city aria-label="Changer de ville">' + Icon('search', 18) + '</button>' +
+    return '<div class="section" style="padding-top:16px">' +
+      '<div class="ville-tete">' +
+        '<div class="grow">' + (niveau2 ? '' : '<b>' + UI.esc(city) + '</b>') +
+        '<small>Guide · ' + UI.esc(SAISON[UI.day.season()] || UI.day.season()) + '</small></div>' +
+        '<button class="chip ville-lieu" data-city aria-label="Changer de ville">' + Icon('pin', 15) + 'Changer' + '</button>' +
       '</div>' +
-      '<div class="chips" style="margin-top:12px">' + CONTEXTES.map((c) =>
-        '<button class="chip ' + (contexte() === c.id ? 'on' : '') + '" data-ctxt="' + c.id + '">' + UI.esc(c.nom) + '</button>').join('') +
+      '<div class="chips ville-ctx" role="group" aria-label="Avec qui">' + CONTEXTES.map((c) =>
+        '<button class="chip ' + (contexte() === c.id ? 'on' : '') + '" data-ctxt="' + c.id + '"' +
+        (contexte() === c.id ? ' aria-pressed="true"' : '') + '>' + UI.esc(c.nom) + '</button>').join('') +
       '</div></div>';
   }
 
@@ -275,12 +308,8 @@
 
   async function generate(force) {
     if (!AI.available()) {
-      root.innerHTML = '<div class="wrap">' + header() + '<div class="section">' +
-        UI.empty('key', 'Clé Gemini requise', "Le guide est écrit à la demande. Ajoute ta clé dans Réglages, elle reste sur ton téléphone.") +
-        '<button class="btn primary block" data-act="settings">Ouvrir les réglages</button></div>' + ZONE + '</div>';
-      bindHeader(); monterBonsPlans();
-      const b = root.querySelector('[data-act="settings"]');
-      if (b) b.onclick = () => App.go('#/m/settings/ia');
+      if (data) { render(null); return; }
+      sansGuide('Le guide s\'écrit avec l\'IA, indisponible pour l\'instant.', false);
       return;
     }
     const pour = city;
@@ -304,18 +333,30 @@
          l'écriture : on garde le guide en cache sans l'afficher. */
       if (pour !== city || !root || !root.isConnected) return;
       data = res;
+      perime = false;
       if (global.Game) Game.award('guide', 12);
       render(Date.now());
     } catch (e) {
       if (pour !== city || !root || !root.isConnected) return;
-      root.innerHTML = '<div class="wrap">' + header() + '<div class="section">' +
-        UI.empty('alert', 'Guide indisponible', AI.humanError(e)) +
-        '<button class="btn primary block" data-act="retry">' + Icon('refresh', 16) + 'Réessayer</button></div>' +
-        ZONE + '</div>';
-      bindHeader(); monterBonsPlans();
-      const r = root.querySelector('[data-act="retry"]');
-      if (r) r.onclick = () => { UI.haptic('tap'); data = null; render(); generate(true); };
+      /* Un ancien guide reste affiché : on le dit, sans l'effacer. */
+      if (data) { majRatee = true; UI.toast('Mise à jour impossible : ' + AI.humanError(e)); render(null); return; }
+      sansGuide(AI.humanError(e), true);
     }
+  }
+
+  /* Pas de guide du tout (jamais écrit, IA absente ou en panne) : un
+     message neutre, et ce qui marche sans IA. */
+  function sansGuide(message, reessayer) {
+    root.innerHTML = '<div class="wrap">' + header() + ZONE + '<div class="section">' +
+      '<div class="panel ville-sans">' + Icon('book', 22) +
+      '<b>Pas de guide ' + UI.esc(prep(city, 'de')) + ' pour l\'instant</b><p>' + UI.esc(message) + '</p>' +
+      (reessayer ? '<button class="btn primary block" data-act="retry">' + Icon('refresh', 16) + 'Réessayer</button>' : '') +
+      '<button class="btn block" data-act="adresses" style="margin-top:8px">' + Icon('pin', 16) + 'Mes adresses</button>' +
+      '</div></div></div>';
+    bindHeader(); monterBonsPlans();
+    const r = root.querySelector('[data-act="retry"]');
+    if (r) r.onclick = () => { UI.haptic('tap'); data = null; render(); generate(true); };
+    root.querySelector('[data-act="adresses"]').onclick = ouvrirAdresses;
   }
 
   /* La roue depuis le guide : elle tire dans les listes du guide
@@ -383,7 +424,14 @@
 
   function bindHeader() {
     const b = root.querySelector('[data-city]');
-    if (b) b.onclick = pickCity;
+    if (b) b.onclick = () => {
+      if (global.Activities && Activities.lieu) {
+        Activities.lieu(() => {
+          const pl = Ctx.place();
+          if (pl && pl.name && pl.name !== city) { city = pl.name; niveau2 = false; load(); } else render(null);
+        });
+      } else pickCity();
+    };
     root.querySelectorAll('[data-ctxt]').forEach((x) => x.onclick = () => {
       Store.set('guideContexte', x.dataset.ctxt);
       UI.haptic('select');
@@ -407,9 +455,20 @@
       garder(p);
     });
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => {
-      if (b.dataset.act === 'refresh') { data = null; render(); generate(true); }
+      /* Le guide actuel reste affiché pendant la réécriture. */
+      if (b.dataset.act === 'refresh') { UI.haptic('tap'); UI.toast('Je réécris le guide…'); generate(true); }
       if (b.dataset.act === 'roue') spinFromGuide();
+      if (b.dataset.act === 'adresses') ouvrirAdresses();
     });
+  }
+  /* Mes adresses : la même liste que dans Idées (menu ⋯). */
+  function nbAdresses() {
+    const ville = villeSlug(city);
+    const n = Store.all('places').filter((x) => !x.city || x.city === ville).length;
+    return n ? n + ' à toi ici' : 'Garde celles du guide';
+  }
+  function ouvrirAdresses() {
+    if (global.Activities && Activities.adresses) Activities.adresses();
   }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
   /* La même clé de ville qu'Activités (« le-touquet » pour « Le
@@ -450,7 +509,7 @@
             : '<p class="muted" style="font-size:13px">Aucun résultat.</p>';
           out.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => {
             const c = r[+b.dataset.i];
-            Ctx.setPlace(c); city = c.name; UI.closeSheet(); load();
+            Ctx.setPlace(c); city = c.name; niveau2 = false; UI.closeSheet(); load();
           });
         }, 400);
       }

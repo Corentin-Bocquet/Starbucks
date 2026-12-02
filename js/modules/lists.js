@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Listes partagées
+   EVER · Listes partagées
 
    Une liste porte un code court (six caractères, sans lettres
    ambiguës) qui suffit à la rejoindre. Les droits sont explicites :

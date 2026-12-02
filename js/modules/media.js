@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Films et séries
+   EVER · Films et séries
 
    Ce que la page sait faire :
      - chercher et ajouter plusieurs titres d'affilée, sans que le
@@ -136,51 +136,159 @@
     if (n) UI.toast(n + ' doublon' + (n > 1 ? 's fusionnés' : ' fusionné'));
   }
 
+  /* ============================================================
+     La page : la liste d'abord
+
+     En haut, ce qu'on cherche le plus souvent : sa liste, filtrée
+     d'un toucher. La roue n'occupe plus le haut de l'écran : elle
+     s'ouvre depuis un seul bouton, « On regarde quoi ? », dans une
+     pop-up qui sait ne tirer que ce qui est sur tes plateformes.
+     ============================================================ */
   function render() {
+    if (!root) return;
     const p = prefs(), list = filtered();
+    const mes = mesPlateformes();
     root.innerHTML = '<div class="wrap">' +
       enteteBlock() +
-      '<div class="seg full" style="margin-top:14px">' +
+      '<div class="seg full" style="margin-top:16px" role="group" aria-label="Liste">' +
         [['avoir', 'À voir'], ['vus', 'Vus'], ['favoris', 'Favoris']].map((v) =>
           '<button data-view="' + v[0] + '" class="' + (p.view === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') +
       '</div>' +
-      '<div class="seg full" style="margin-top:8px">' +
+      '<div class="chips media-filtres">' +
+        '<div class="seg compact" role="group" aria-label="Type">' +
         [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']].map((v) =>
           '<button data-type="' + v[0] + '" class="' + (p.type === v[0] ? 'on' : '') + '">' + v[1] + '</button>').join('') +
+        '</div>' +
+        '<button class="chip media-plats" data-act="plats">' + Icon('tv', 15) +
+          (mes.length ? 'Mes plateformes · ' + mes.length : 'Mes plateformes') + '</button>' +
       '</div>' +
-      '<div id="mediaRoul" style="margin-top:14px"></div>' +
       carrouselMien(list) +
+      (list.length ? '<div class="section media-cta">' +
+        '<button class="btn primary block lg" data-act="roue">' + Icon('dice', 19) + 'On regarde quoi ?</button>' +
+        '<p class="act-sous">' + UI.esc(sousRoue()) + '</p></div>' : '') +
       carrouselIdees() +
       '</div>';
-
-    roul = Roulette.mount(UI.$('#mediaRoul'), {
-      items: () => filtered().map((m) => Object.assign({}, m, { label: m.titre, icon: m.type === 'serie' ? 'tv' : 'film' })),
-      weight: (m) => (Store.isFav('media', m.id) ? 80 : 50) + Reco.prefOf(m) * 20,
-      cta: 'TOURNER',
-      emptyText: 'Aucun titre dans cette liste',
-      onResult: (m, box) => { box.innerHTML = grandeCarte(m); brancherCarte(box, m); Store.log('media', { id: m.id, label: m.titre }); }
-    });
     bind();
     Imagerie.peupler(root);
+  }
+
+  /* ---------- Mes plateformes ----------
+     Les services auxquels tu es abonné. Ils servent à la roue (ne
+     tirer que ce que tu peux lancer ce soir) et à la fiche (tes
+     plateformes passent en premier). Un titre dont on ne connaît pas
+     encore les plateformes reste dans la roue : mieux vaut un titre
+     à vérifier qu'une roue vide. */
+  const mesPlateformes = () => (Store.get('mesPlateformes', []) || []).filter((id) => PLATEFORMES[id]);
+  const filtrePlats = () => mesPlateformes().length > 0 && Store.get('mediaFiltrePlats', true) !== false;
+  function surMesPlats(m) {
+    const mes = mesPlateformes();
+    const l = m.plateformes || [];
+    return !l.length || l.some((id) => mes.indexOf(id) >= 0);
+  }
+  function pourLaRoue() {
+    let l = filtered();
+    if (filtrePlats()) l = l.filter(surMesPlats);
+    return l;
+  }
+  function sousRoue() {
+    const n = pourLaRoue().length;
+    if (!n) return 'Rien dans cette liste sur tes plateformes.';
+    return 'La roue choisit parmi ' + n + ' titre' + (n > 1 ? 's' : '') + (filtrePlats() ? ' sur tes plateformes' : '') + '.';
+  }
+
+  function ouvrirPlateformes() {
+    const choisis = new Set(mesPlateformes());
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">Mes plateformes</h2>' +
+      '<p class="secdesc">Coche tes abonnements : la roue ne tirera que ce que tu peux regarder ce soir.</p>' +
+      '<div class="media-platgrille">' + Object.keys(PLATEFORMES).map((id) => {
+        const p = PLATEFORMES[id];
+        return '<button class="media-platchoix' + (choisis.has(id) ? ' on' : '') + '" data-p="' + id + '" aria-pressed="' + choisis.has(id) + '"' +
+          ' style="--g1:' + p.c1 + ';--g2:' + p.c2 + '"><b>' + UI.esc(p.nom) + '</b>' +
+          '<span class="coche">' + Icon('check', 14) + '</span></button>';
+      }).join('') + '</div>' +
+      '<button class="btn primary block lg" style="margin-top:16px" data-ok>' + Icon('check', 17) + 'Enregistrer</button>' +
+      '</div>', { onMount: (sh) => {
+        sh.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+          const id = b.dataset.p;
+          if (choisis.has(id)) choisis.delete(id); else choisis.add(id);
+          b.classList.toggle('on', choisis.has(id));
+          b.setAttribute('aria-pressed', String(choisis.has(id)));
+          UI.haptic('select');
+        });
+        sh.querySelector('[data-ok]').onclick = () => {
+          Store.set('mesPlateformes', Array.from(choisis));
+          UI.closeSheet();
+          UI.toast(choisis.size ? choisis.size + ' plateforme' + (choisis.size > 1 ? 's' : '') + ' enregistrée' + (choisis.size > 1 ? 's' : '') : 'Plateformes retirées');
+          render();
+        };
+      } });
+  }
+
+  /* La roue, dans sa pop-up. Le filtre « sur mes plateformes » se
+     retire d'un toucher, sans quitter la roue. */
+  function ouvrirRoue() {
+    const mes = mesPlateformes();
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">On regarde quoi ?</h2>' +
+      '<p class="secdesc" data-sous>' + UI.esc(sousRoue()) + '</p>' +
+      (mes.length
+        ? '<div class="chips"><button class="chip' + (filtrePlats() ? ' on' : '') + '" data-filtreplats aria-pressed="' + filtrePlats() + '">' +
+          Icon('tv', 14) + 'Sur mes plateformes</button></div>'
+        : '<button class="lien media-lienplats" data-act-plats>' + Icon('tv', 14) + 'Choisir mes plateformes</button>') +
+      '<div data-roul style="margin-top:8px"></div></div>', { onMount: (sh) => {
+        const r = Roulette.mount(sh.querySelector('[data-roul]'), {
+          items: () => pourLaRoue().map((m) => Object.assign({}, m, { label: m.titre, icon: m.type === 'serie' ? 'tv' : 'film' })),
+          weight: (m) => (Store.isFav('media', m.id) ? 80 : 50) + Reco.prefOf(m) * 20,
+          cta: 'TOURNER',
+          emptyText: 'Aucun titre à tirer ici',
+          onResult: (m, box) => {
+            box.innerHTML = grandeCarte(Store.find('media', m.id) || m);
+            brancherCarte(box, Store.find('media', m.id) || m);
+            Store.log('media', { id: m.id, label: m.titre });
+          }
+        });
+        roul = r;
+        const f = sh.querySelector('[data-filtreplats]');
+        if (f) f.onclick = () => {
+          Store.set('mediaFiltrePlats', !filtrePlats());
+          f.classList.toggle('on', filtrePlats());
+          f.setAttribute('aria-pressed', String(filtrePlats()));
+          sh.querySelector('[data-sous]').textContent = sousRoue();
+          UI.haptic('select');
+          r.refresh();
+          render();
+        };
+        const c = sh.querySelector('[data-act-plats]');
+        if (c) c.onclick = ouvrirPlateformes;
+      } });
   }
 
   function enteteBlock() {
     const n = items().length, vus = items().filter((m) => m.status === 'vu').length;
     return '<div class="section" style="padding:16px 0 0">' +
       '<div class="bandeau-media">' +
-        '<div class="illu">' + Anime.art('coupe', 46) + '</div>' +
+        '<div class="illu">' + (global.Vis ? Vis.html('popcorn') : Anime.art('coupe', 46)) + '</div>' +
         '<div class="grow">' +
-          '<b>Qu\'est-ce qu\'on regarde ?</b>' +
-          '<small>' + n + ' titre' + (n > 1 ? 's' : '') + (vus ? ' · ' + vus + ' vu' + (vus > 1 ? 's' : '') : '') + '</small>' +
+          '<b>Films et séries</b>' +
+          '<small>' + (n ? n + ' titre' + (n > 1 ? 's' : '') : 'Aucun titre pour l\'instant') + (vus ? ' · ' + vus + ' vu' + (vus > 1 ? 's' : '') : '') + '</small>' +
         '</div>' +
-        '<button class="rond" data-act="add" aria-label="Ajouter">' + Icon('plus', 20) + '</button>' +
+        '<button class="rond" data-act="add" aria-label="Ajouter des titres">' + Icon('plus', 20) + '</button>' +
       '</div></div>';
   }
 
   /* ---------- Le carrousel de mes titres ---------- */
   function carrouselMien(list) {
     if (!list.length) {
-      return '<div class="section">' + UI.empty('film', 'Rien ici', 'Ajoute des titres, ou demande des idées à l\'IA.') + '</div>';
+      const p = prefs();
+      if (!items().length) {
+        return '<div class="section">' + UI.empty('film', 'Ta liste est vide', 'Ajoute ce que tu veux voir : la roue choisira pour toi les soirs d\'hésitation.') +
+          '<button class="btn primary block lg" data-act="add">' + Icon('plus', 17) + 'Ajouter des titres</button></div>';
+      }
+      const vide = { avoir: ['Tout est vu', 'Plus rien à voir dans ce filtre. Ajoute un titre, ou regarde « Pour toi ».'],
+        vus: ['Aucun titre vu', 'Marque un titre « vu » depuis sa fiche : il apparaîtra ici.'],
+        favoris: ['Aucun favori', 'Touche l\'étoile sur la fiche d\'un titre que tu as adoré.'] }[p.view] || ['Rien ici', ''];
+      return '<div class="section">' + UI.empty('film', vide[0], vide[1]) + '</div>';
     }
     return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Ma liste</h2>' +
       '<span>' + list.length + '</span></div>' +
@@ -229,7 +337,7 @@
         '<div style="margin-bottom:8px">' + Anime.art('eclair', 46) + '</div>' +
         '<b style="display:block;margin-bottom:6px">Des titres pour toi</b>' +
         '<p class="muted" style="font-size:13px;margin-bottom:12px">À partir de ce que tu as aimé, sans jamais reproposer ce que tu as déjà.</p>' +
-        '<button class="btn primary" data-act="reco">' + Icon('sparkle', 17) + 'Me proposer</button>' +
+        '<button class="btn soft" data-act="reco">' + Icon('sparkle', 17) + 'Me proposer</button>' +
         '</div></div>';
     }
     return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Pour toi</h2>' +
@@ -345,12 +453,17 @@
   const PAR_DEFAUT = ['netflix', 'prime', 'canal', 'appletv', 'disney'];
   function blocPlateformes(m, plats) {
     const connues = plats.length > 0;
-    if (!connues) plats = PAR_DEFAUT.map((id) => PLATEFORMES[id]);
+    const mes = mesPlateformes().map((id) => PLATEFORMES[id]);
+    if (!connues) plats = mes.length ? mes : PAR_DEFAUT.map((id) => PLATEFORMES[id]);
+    /* Tes plateformes d'abord, marquées : on sait tout de suite si
+       le titre est inclus dans un de tes abonnements. */
+    plats = plats.slice().sort((a, b) => (mes.indexOf(b) >= 0) - (mes.indexOf(a) >= 0));
     return '<div class="blocplats">' +
       '<b style="font-size:13px;display:block;margin-bottom:8px">' + (connues ? 'Où le voir' : 'Chercher sur') + '</b>' +
       '<div class="plats">' + plats.map((p) =>
-        '<a class="plat" href="' + UI.attr(p.url(m.titre)) + '" target="_blank" rel="noopener"' +
+        '<a class="plat' + (connues && mes.indexOf(p) >= 0 ? ' mien' : '') + '" href="' + UI.attr(p.url(m.titre)) + '" target="_blank" rel="noopener"' +
           ' style="--g1:' + p.c1 + ';--g2:' + p.c2 + '">' +
+          (connues && mes.indexOf(p) >= 0 ? Icon('check', 13) : '') +
           '<b>' + UI.esc(p.nom) + '</b>' + Icon('external', 13) + '</a>').join('') + '</div>' +
       (m.acces ? '<p class="muted" style="font-size:12px;margin-top:8px">' + UI.esc(m.acces) + '</p>' : '') +
     '</div>';
@@ -509,7 +622,7 @@
   }
 
   /* ============================================================
-     Ajouter — plusieurs d'affilée
+     Ajouter, plusieurs d'affilée
 
      Le panneau ne se ferme plus après chaque ajout : on tape une
      fois, on ajoute cinq titres, on ferme quand on a fini. Chaque
@@ -860,7 +973,7 @@
   function bind() {
     root.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => { setPrefs({ view: b.dataset.view }); render(); });
     root.querySelectorAll('[data-type]').forEach((b) => b.onclick = () => { setPrefs({ type: b.dataset.type }); render(); });
-    root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => ({ add: addFlow, reco: reco })[b.dataset.act]());
+    root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => ({ add: addFlow, reco: reco, roue: ouvrirRoue, plats: ouvrirPlateformes })[b.dataset.act]());
     root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => ouvrir(b.dataset.m));
     /* Le corps de la carte ouvre l'aperçu ; seul le bouton « + »
        ajoute sans passer par la case fiche. */

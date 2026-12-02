@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Événements du moment
+   EVER · Événements du moment
 
    Quand le réglage « événements » est actif, le moteur va chercher
    ce qui se passe réellement dans la ville sur les jours qui

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Cadeaux : "Qu'est-ce que je lui offre ?"
+   EVER · Cadeaux : "Qu'est-ce que je lui offre ?"
 
    Trois couches :
      1. les listes explicites, celles que la personne assume
@@ -15,7 +15,11 @@
   let root = null, personId = null, roul = null;
 
   const people  = () => Store.all('people');
-  const gifts   = (pid) => Store.all('gifts').filter((g) => g.person === pid);
+  /* « Sa liste » : les idées pas encore offertes. Une idée offerte
+     garde sa ligne, avec la date, dans « Déjà offert ». */
+  const gifts   = (pid) => Store.all('gifts').filter((g) => g.person === pid && !g.offert);
+  const offerts = (pid) => Store.all('gifts').filter((g) => g.person === pid && g.offert)
+    .sort((a, b) => String(b.offert).localeCompare(String(a.offert)));
   const hints   = (pid) => Store.all('giftHints').filter((h) => h.person === pid);
   const sugg    = (pid) => Store.all('giftIdeas').filter((s) => s.person === pid);
 
@@ -28,49 +32,92 @@
     render();
   }
 
+  /* La prochaine fois que tombe sa date importante (un anniversaire
+     revient chaque année), en jours depuis aujourd'hui. */
+  function prochaineDate(p) {
+    const dt = String((p && p.date) || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return null;
+    const [y, m, j] = UI.day.today().split('-').map(Number);
+    const base = Date.UTC(y, m - 1, j);
+    const mm = Number(dt.slice(5, 7)), jj = Number(dt.slice(8, 10));
+    let cible = Date.UTC(y, mm - 1, jj);
+    if (cible < base) cible = Date.UTC(y + 1, mm - 1, jj);
+    const iso = new Date(cible).toISOString().slice(0, 10);
+    return { jours: Math.round((cible - base) / 864e5), iso: iso,
+      le: new Date(cible).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }) };
+  }
+  const dansJours = (n) => n === 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : 'dans ' + n + ' jours';
+  const DOTS = (global.Icon && Icon.has && Icon.has('more')) ? Icon('more', 20)
+    : '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
+
+  /* ============================================================
+     La fiche d'un proche (niveau 2)
+
+     Le prénom est déjà le titre de la barre du haut : l'en-tête ne
+     le répète pas. Il montre ce qui manque à la barre : le visage,
+     la relation, la prochaine date et le compte à rebours. Une seule
+     action principale (« Trouver une idée », la roue dans une
+     pop-up), un menu ⋯ pour le reste (modifier, noter un cadeau
+     offert, partager, supprimer).
+     ============================================================ */
   function render() {
     if (!personId) return renderPeople();
     Store.set('lastPerson', personId);
     const p = Store.find('people', personId);
     const list = gifts(personId);
+    const d = prochaineDate(p);
+    const rel = p.relation && p.relation !== 'autre' ? p.relation.charAt(0).toUpperCase() + p.relation.slice(1) : 'Proche';
+    const aPhoto = p.photo || p.photoUrl;
 
     root.innerHTML = '<div class="wrap">' +
-      '<div class="section" style="padding:16px 0 0"><div class="row-between">' +
-        '<span><b style="font-size:19px;letter-spacing:-.02em">' + UI.esc(p.nom) + '</b>' +
-        '<small class="muted" style="display:block">' + list.length + ' idée' + (list.length > 1 ? 's' : '') + ' · ' + hints(personId).length + ' indice' + (hints(personId).length > 1 ? 's' : '') + '</small></span>' +
-        '<button class="tbtn" data-act="editPerson" aria-label="Modifier la fiche">' + Icon('edit', 17) + '</button>' +
-      '</div></div>' +
-      '<div id="giftRoul" style="margin-top:12px"></div>' +
+      '<div class="section kp-tete">' +
+        '<button class="kp-avatar" data-act="photoPerson" aria-label="' + UI.attr(aPhoto ? 'Changer la photo' : 'Ajouter une photo') + '">' +
+          (aPhoto ? Photos.img(p, 'photo', 'width:100%;height:100%;object-fit:cover')
+            : (global.Stock ? Stock.ic(p.relation || p.nom, { classe: 'fond' }) : Icon('user', 26))) +
+        '</button>' +
+        '<div class="kp-tx">' +
+          '<b>' + UI.esc(rel) + '</b>' +
+          '<small>' + (d ? 'Le ' + UI.esc(d.le) + (d.jours <= 30 ? '' : ' · ' + UI.esc(dansJours(d.jours))) : 'Pas de date importante') + '</small>' +
+        '</div>' +
+        (d && d.jours <= 30 ? '<span class="kp-j' + (d.jours <= 14 ? ' proche' : '') + '" aria-label="' + UI.attr(dansJours(d.jours)) + '">' + (d.jours ? 'J-' + d.jours : 'Aujourd\'hui') + '</span>' : '') +
+        '<button class="tbtn kp-plus" data-act="menu" aria-label="Plus d\'actions">' + DOTS + '</button>' +
+      '</div>' +
+      '<div class="section kp-cta">' +
+        (list.length
+          ? '<button class="btn primary block lg" data-act="roue">' + Icon('dice', 19) + 'Trouver une idée</button>' +
+            '<p class="act-sous">La roue choisit dans sa liste, ses favoris d\'abord.</p>'
+          : '<button class="btn primary block lg" data-act="addGift">' + Icon('plus', 18) + 'Ajouter une première idée</button>') +
+      '</div>' +
       listBlock(list) +
       hintBlock() +
       suggBlock() +
-      '<div class="section"><button class="btn ghost block danger-txt" data-act="delPerson">' +
-        Icon('trash', 16) + 'Supprimer cette personne</button></div>' +
+      offertsBlock() +
       '</div>';
-
-    roul = Roulette.mount(UI.$('#giftRoul'), {
-      items: () => gifts(personId).map((g) => Object.assign({}, g, { label: g.nom, icon: catIcon(g.cat) })),
-      weight: (g) => (Store.isFav('gift', g.id) ? 80 : 50) + (g.priority || 0) * 10,
-      cta: 'TOURNER',
-      emptyText: 'Aucune idée dans la liste',
-      onResult: (g, box) => { box.innerHTML = card(g); bindCard(box, g); Store.log('cadeau', { id: g.id, label: g.nom }); }
-    });
+    Photos.hydrate(root);
+    if (global.Stock) Stock.peupler(root);
     bind();
   }
 
   const catIcon = (c) => (SEED.GIFT_CATS.find((x) => x.id === c) || { icon: 'gift' }).icon;
+  const catNom = (c) => (SEED.GIFT_CATS.find((x) => x.id === c) || {}).nom || '';
 
+  /* La grille « Pour qui ? » : les proches dont la date approche
+     passent devant, avec leur compte à rebours. */
   function renderPeople() {
-    const list = people();
+    const list = people().slice().sort((a, b) => {
+      const da = prochaineDate(a), db = prochaineDate(b);
+      return (da ? da.jours : 999) - (db ? db.jours : 999) || String(a.nom).localeCompare(String(b.nom), 'fr');
+    });
     root.innerHTML = '<div class="wrap">' +
-      '<div class="section" style="padding:16px 0 0">' +
+      '<div class="section" style="padding-top:16px">' +
         '<h2 style="font-size:22px">Pour qui ?</h2>' +
-        '<p class="secdesc">Une fiche par personne. Sans compte, tout reste sur ton appareil. ' +
-          'Avec un compte, tes fiches et leurs photos sont sauvegardées en ligne pour tes autres appareils. ' +
-          'Les indices ne sont jamais partagés.</p>' +
+        '<p class="secdesc">Une fiche par proche : ses envies, ses goûts (privés) et ce que tu lui as déjà offert.</p>' +
         (list.length
           ? '<div class="kgrille">' + list.map((p) => {
               const aPhoto = p.photo || p.photoUrl;
+              const d = prochaineDate(p);
+              const n = gifts(p.id).length;
               /* L'image de repli reste toujours dessous : une photo
                  qui ne s'affiche pas (copie locale absente sur un
                  autre appareil, envoi raté) ne laisse plus une carte
@@ -80,12 +127,12 @@
                   (aPhoto ? Photos.img(p, 'photo', 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover') : '') +
                 '</span>' +
                 '<span class="voile"></span>' +
-                (aPhoto ? '' : '<span class="badge">Photo ?</span>') +
+                (d && d.jours <= 30 ? '<span class="badge kp-j' + (d.jours <= 14 ? ' proche' : '') + '">J-' + d.jours + '</span>' : '') +
                 '<span class="tx"><b>' + UI.esc(p.nom) + '</b>' +
-                '<small>' + gifts(p.id).length + ' idées · ' + hints(p.id).length + ' indices</small></span>' +
+                '<small>' + (n ? n + ' idée' + (n > 1 ? 's' : '') : 'Aucune idée') + '</small></span>' +
                 '</button>';
             }).join('') + '</div>'
-          : UI.empty('users', "Personne pour l'instant", 'Ajoute quelqu\'un pour commencer à noter des idées.')) +
+          : UI.empty('users', "Personne pour l'instant", 'Ajoute un proche pour noter ses envies au fil de l\'eau.')) +
         '<div class="btnrow" style="margin-top:16px">' +
           '<button class="btn primary grow lg" data-act="addPerson">' + Icon('plus', 17) + 'Ajouter quelqu\'un</button>' +
           '<button class="btn lg" data-act="share" aria-label="Listes partagées" title="Listes partagées">' + Icon('users', 17) + '</button>' +
@@ -100,51 +147,69 @@
     return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Sa liste</h2>' +
       '<button data-act="addGift">Ajouter</button></div>' +
       (list.length ? '<div class="list">' + list.map((g) =>
-        '<div class="rowitem" data-gift="' + UI.attr(g.id) + '"><span class="ic">' + Icon(catIcon(g.cat), 17) + '</span>' +
-        '<span class="tx"><b>' + UI.esc(g.nom) + '</b><small>' + UI.esc((SEED.GIFT_CATS.find((c) => c.id === g.cat) || {}).nom || '') +
-        (g.prix ? ' · ' + UI.esc(g.prix) : '') + '</small></span>' +
-        '<button class="rt" data-rmgift="' + UI.attr(g.id) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div>'
-        : '<p class="muted" style="font-size:13px">Rien encore. Ajoute une idée, ou note quelques goûts ci-dessous pour demander des suggestions.</p>') + '</div>';
+        '<div class="rowitem kp-ligne"><button class="kp-ouvre" data-gift="' + UI.attr(g.id) + '">' +
+          '<span class="ic">' + Icon(catIcon(g.cat), 17) + '</span>' +
+          '<span class="tx"><b>' + UI.esc(g.nom) + '</b><small>' + UI.esc([catNom(g.cat), g.prix].filter(Boolean).join(' · ')) + '</small></span>' +
+        '</button>' +
+        '<button class="rt kp-suppr" data-rmgift="' + UI.attr(g.id) + '" aria-label="' + UI.attr('Retirer ' + g.nom) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div>'
+        : '<p class="act-vide">' + Icon('info', 15) + '<span>Rien encore. Note une envie dès que tu l\'entends, ou ses goûts ci-dessous pour demander des idées.</span></p>') + '</div>';
   }
 
   function hintBlock() {
     const h = hints(personId);
     return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Ses goûts</h2>' +
       '<button data-act="addHint">Ajouter</button></div>' +
-      '<div class="banner" style="margin-bottom:10px">' + Icon('lock', 18) +
-      '<span>Privé. Ces indices ne sont jamais partagés, même si tu partages la liste de cadeaux. Ils servent uniquement à nourrir les suggestions.</span></div>' +
       (h.length ? '<div class="list">' + h.map((x) =>
         '<div class="rowitem"><span class="ic">' + Icon('heart', 17) + '</span>' +
         '<span class="tx"><b>' + UI.esc(x.nom) + '</b>' + (x.note ? '<small>' + UI.esc(x.note) + '</small>' : '') + '</span>' +
-        '<button class="rt" data-rmhint="' + UI.attr(x.id) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div>'
-        : '<p class="muted" style="font-size:13px">Les fleurs, les bougies, un parfum précis, un restaurant, une couleur : tout compte.</p>') +
+        '<button class="rt kp-suppr" data-rmhint="' + UI.attr(x.id) + '" aria-label="' + UI.attr('Retirer ' + x.nom) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div>'
+        : '<p class="act-vide">' + Icon('info', 15) + '<span>Les fleurs, un parfum précis, un restaurant, une couleur : tout compte.</span></p>') +
+      '<p class="kp-prive">' + Icon('lock', 13) + 'Privé : jamais partagé, même avec sa liste. Sert seulement aux suggestions.</p>' +
       '</div>';
   }
 
   function suggBlock() {
     const s = sugg(personId);
-    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Idées pour lui faire plaisir</h2>' +
-      (s.length ? '<button data-act="ai">Régénérer</button>' : '') + '</div>' +
+    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Suggestions</h2>' +
+      (s.length ? '<button data-act="ai">Renouveler</button>' : '') + '</div>' +
       (s.length ? '<div class="list">' + s.map((x) =>
-        '<div class="rowitem" data-idea="' + UI.attr(x.id) + '"><span class="ic">' + Icon('sparkle', 17) + '</span>' +
+        '<button class="rowitem" data-idea="' + UI.attr(x.id) + '"><span class="ic">' + Icon('sparkle', 17) + '</span>' +
         '<span class="tx"><b>' + UI.esc(x.nom) + '</b><small>' + UI.esc(x.pourquoi || '') + '</small></span>' +
-        '<span class="rt">' + Icon('next', 15) + '</span></div>').join('') + '</div>'
-        : '<div class="panel" style="text-align:center"><p class="muted" style="font-size:13px;margin-bottom:12px">' +
-          'À partir de ses goûts, l\'IA cherche des idées du même esprit : objets, expériences, et où les acheter.</p>' +
-          '<button class="btn primary" data-act="ai">' + Icon('sparkle', 17) + 'Chercher des idées</button></div>') +
+        '<span class="rt">' + Icon('next', 15) + '</span></button>').join('') + '</div>'
+        : '<div class="panel kp-sugg"><p class="muted">À partir de ses goûts, des idées du même esprit : objets, expériences, et où les trouver.</p>' +
+          '<button class="btn soft" data-act="ai">' + Icon('sparkle', 17) + 'Chercher des idées</button></div>') +
       '</div>';
   }
 
+  /* Déjà offert : la mémoire qui évite d'offrir deux fois la même
+     chose, et qui nourrit les suggestions (« déjà offert, ne pas
+     répéter »). */
+  function offertsBlock() {
+    const l = offerts(personId);
+    if (!l.length) return '';
+    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Déjà offert</h2>' +
+      '<button data-act="offert">Noter</button></div>' +
+      '<div class="list">' + l.map((g) =>
+        '<div class="rowitem"><span class="ic">' + Icon('check', 17) + '</span>' +
+        '<span class="tx"><b>' + UI.esc(g.nom) + '</b><small>' + UI.esc(['Offert le ' + new Date(String(g.offert).slice(0, 10) + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), g.occasion].filter(Boolean).join(' · ')) + '</small></span>' +
+        '<button class="rt kp-suppr" data-rmgift="' + UI.attr(g.id) + '" aria-label="' + UI.attr('Retirer ' + g.nom) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div></div>';
+  }
+
+  /* La carte d'une idée : une action principale (« Je l'ai offert »),
+     puis planifier l'achat, où l'acheter et le favori. */
   function card(g) {
     const isFav = Store.isFav('gift', g.id);
     return '<div class="result"><div class="rbody">' +
-      '<div class="rkick">' + UI.esc((SEED.GIFT_CATS.find((c) => c.id === g.cat) || {}).nom || 'Cadeau') + '</div>' +
+      '<div class="rkick">' + UI.esc(catNom(g.cat) || 'Cadeau') + '</div>' +
       '<h3>' + UI.esc(g.nom) + '</h3>' +
       (g.note ? '<p class="muted" style="font-size:13.5px;margin-top:6px">' + UI.esc(g.note) + '</p>' : '') +
       (g.prix ? '<div class="rmeta"><span>' + UI.esc(g.prix) + '</span></div>' : '') +
       '<div class="ract">' +
-        '<button class="btn sm primary" data-cal>' + Icon('calendar', 15) + 'Planifier</button>' +
-        '<button class="btn sm" data-fav><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (isFav ? 'Retirer' : 'Favori') + '</button>' +
+        '<button class="btn primary grow lg" data-offert>' + Icon('gift', 17) + 'Je l\'ai offert</button>' +
+        '<button class="btn lg" data-fav aria-label="Favori"><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 17) + '</span></button>' +
+      '</div>' +
+      '<div class="act-second">' +
+        '<button class="btn sm ghost" data-cal>' + Icon('calendar', 15) + 'Planifier l\'achat</button>' +
         '<button class="btn sm ghost" data-where>' + Icon('pin', 15) + 'Où l\'acheter</button>' +
       '</div></div></div>';
   }
@@ -153,9 +218,76 @@
     box.querySelector('[data-cal]').onclick = () => planBuy(g.nom);
     box.querySelector('[data-fav]').onclick = (e) => {
       const on = Store.toggleFav('gift', g.id);
-      e.currentTarget.innerHTML = '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (on ? 'Retirer' : 'Favori');
+      UI.haptic('toggle');
+      e.currentTarget.innerHTML = '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 17) + '</span>';
     };
     box.querySelector('[data-where]').onclick = () => whereToBuy(g.nom);
+    box.querySelector('[data-offert]').onclick = () => marquerOffert(g.id);
+  }
+
+  /* Passe une idée de « Sa liste » à « Déjà offert ». Annulable. */
+  function marquerOffert(id) {
+    const g = Store.find('gifts', id);
+    if (!g) return;
+    const p = Store.find('people', g.person) || {};
+    const d = prochaineDate(p);
+    Store.put('gifts', id, { offert: UI.day.today(), occasion: d && d.jours <= 30 ? 'Pour le ' + d.le : '' });
+    Store.log('cadeau-offert', { id: id, label: g.nom, person: g.person });
+    UI.closeSheet();
+    UI.haptic('success');
+    render();
+    UI.toast('Rangé dans « Déjà offert »', 0, { label: 'Annuler', fn: () => {
+      Store.put('gifts', id, { offert: null, occasion: '' });
+      render();
+    } });
+  }
+
+  function ouvrirCadeau(id) {
+    const g = Store.find('gifts', id);
+    if (!g) return;
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' + card(g) + '</div>', {
+      onMount: (sh) => bindCard(sh, g)
+    });
+  }
+
+  function ouvrirRoue() {
+    const p = Store.find('people', personId) || {};
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">Une idée pour ' + UI.esc(p.nom || 'ce proche') + '</h2>' +
+      '<p class="secdesc">La roue tire dans sa liste, ses favoris d\'abord.</p>' +
+      '<div data-roul></div></div>', { onMount: (sh) => {
+        roul = Roulette.mount(sh.querySelector('[data-roul]'), {
+          items: () => gifts(personId).map((g) => Object.assign({}, g, { label: g.nom, icon: catIcon(g.cat) })),
+          weight: (g) => (Store.isFav('gift', g.id) ? 80 : 50) + (g.priority || 0) * 10,
+          cta: 'TOURNER',
+          emptyText: 'Aucune idée dans sa liste',
+          onResult: (g, box) => { box.innerHTML = card(g); bindCard(box, g); Store.log('cadeau', { id: g.id, label: g.nom }); }
+        });
+      } });
+  }
+
+  function ouvrirMenu() {
+    const p = Store.find('people', personId);
+    if (!p) return;
+    const ligne = (act, ic, nom, sous, danger) =>
+      '<button class="rowitem' + (danger ? ' danger-txt' : '') + '" data-m="' + act + '"><span class="ic">' + Icon(ic, 17) + '</span>' +
+      '<span class="tx"><b>' + nom + '</b>' + (sous ? '<small>' + UI.esc(sous) + '</small>' : '') + '</span></button>';
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:12px">' + UI.esc(p.nom) + '</h2>' +
+      '<div class="list">' +
+        ligne('editPerson', 'edit', 'Modifier la fiche', 'Prénom, relation, date, photo') +
+        ligne('offert', 'gift', 'Noter un cadeau offert', 'Pour ne jamais offrir deux fois la même chose') +
+        ligne('planGen', 'calendar', 'Planifier l\'achat', prochaineDate(p) ? 'Quelques jours avant le ' + prochaineDate(p).le : 'Sur un créneau libre') +
+        ligne('share', 'share', 'Partager sa liste', 'Sans ses goûts, qui restent privés') +
+      '</div>' +
+      '<div class="list" style="margin-top:12px">' + ligne('delPerson', 'trash', 'Supprimer ' + UI.esc(p.nom), '', true) + '</div>' +
+      '</div>', { onMount: (sh) => {
+        sh.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+          const a = b.dataset.m;
+          if (a !== 'share' && a !== 'offert') UI.closeSheet();
+          acts[a]();
+        });
+      } });
   }
 
   /* ============================================================
@@ -190,6 +322,7 @@
         (p.age ? "Age approximatif : " + p.age + "\n" : '') +
         "Ses goûts : " + h.map((x) => x.nom + (x.note ? ' (' + x.note + ')' : '')).join(', ') + "\n" +
         (g.length ? "Déjà dans sa liste, à ne pas répéter : " + g.map((x) => x.nom).join(', ') + "\n" : '') +
+        (offerts(personId).length ? "Déjà offert, à ne surtout pas reproposer : " + offerts(personId).map((x) => x.nom).join(', ') + "\n" : '') +
         "Lieu : " + Ctx.place().name + ", France.\n\n" +
         "Règles :\n" +
         "- des idées précises, achetables, pas des catégories vagues ;\n" +
@@ -248,16 +381,17 @@
   function planBuy(what) {
     const p = Store.find('people', personId) || {};
     let date = UI.day.today();
-    if (p.date) {
-      const target = String(p.date).slice(0, 10);
-      const soon = UI.day.add(target, -4);
+    /* La prochaine occurrence de sa date (un anniversaire revient
+       chaque année), et l'achat quatre jours avant si on a le temps. */
+    const d = prochaineDate(p);
+    if (d) {
+      const soon = UI.day.add(d.iso, -4);
       if (soon > UI.day.today()) date = soon;
-      else if (target >= UI.day.today()) date = UI.day.today();
     }
     const slot = Cal.freeSlot(date, 60, 10, 19);
     Cal.add({
       title: 'Acheter : ' + what,
-      description: p.nom ? 'Cadeau pour ' + p.nom + (p.date ? ' (date importante le ' + p.date + ')' : '') : '',
+      description: p.nom ? 'Cadeau pour ' + p.nom + (d ? ' (date importante le ' + d.le + ')' : '') : '',
       kind: 'cadeau', minutes: 60, date: date,
       time: slot ? String(slot.getHours()).padStart(2, '0') + ':' + String(slot.getMinutes()).padStart(2, '0') : '11:00'
     });
@@ -326,6 +460,7 @@
     root.querySelectorAll('[data-rmgift]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); Store.del('gifts', b.dataset.rmgift); render(); });
     root.querySelectorAll('[data-rmhint]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); Store.del('giftHints', b.dataset.rmhint); render(); });
     root.querySelectorAll('[data-idea]').forEach((b) => b.onclick = () => openIdea(b.dataset.idea));
+    root.querySelectorAll('[data-gift]').forEach((b) => b.onclick = () => ouvrirCadeau(b.dataset.gift));
   }
 
   /* ============================================================
@@ -433,7 +568,7 @@
       const ok = await UI.confirmSheet('Supprimer ' + p.nom + ' ?',
         'Sa fiche, sa liste de cadeaux, ses goûts et les suggestions seront supprimés.', true);
       if (!ok) return;
-      gifts(p.id).forEach((g) => Store.del('gifts', g.id));
+      Store.all('gifts').filter((g) => g.person === p.id).forEach((g) => Store.del('gifts', g.id));
       hints(p.id).forEach((h) => Store.del('giftHints', h.id));
       sugg(p.id).forEach((x) => Store.del('giftIdeas', x.id));
       effacerPhoto(p);
@@ -469,7 +604,25 @@
       render();
     },
     ai: () => aiIdeas(),
-    share: () => Lists.open('gifts')
+    share: () => Lists.open('gifts'),
+    menu: () => ouvrirMenu(),
+    roue: () => ouvrirRoue(),
+    planGen: () => planBuy('un cadeau pour ' + ((Store.find('people', personId) || {}).nom || '')),
+    /* Un cadeau offert sans être passé par la liste (un objet vu en
+       magasin, une surprise de dernière minute). */
+    offert: async () => {
+      const d = prochaineDate(Store.find('people', personId));
+      const r = await UI.promptSheet('Un cadeau offert', [
+        { name: 'nom', label: 'Quoi' },
+        { name: 'occasion', label: 'Occasion', placeholder: d && d.jours <= 30 ? 'Pour le ' + d.le : 'Anniversaire, Noël…' },
+        { name: 'date', label: 'Quand', type: 'date', value: UI.day.today() }
+      ], 'Enregistrer');
+      if (!r || !r.nom) return;
+      Store.add('gifts', { person: personId, nom: r.nom, cat: 'autre', offert: r.date || UI.day.today(), occasion: r.occasion || '' });
+      Store.log('cadeau-offert', { label: r.nom, person: personId });
+      UI.toast('Rangé dans « Déjà offert »');
+      render();
+    }
   };
 
   App.register('gifts', { mount: mount });

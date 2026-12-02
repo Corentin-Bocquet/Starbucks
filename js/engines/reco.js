@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Moteur de recommandation
+   EVER · Moteur de recommandation
 
    Un score unique, lisible, reutilise partout : roulette
    d'activités, choix d'un établissement, guide de ville,

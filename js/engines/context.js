@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Contexte : lieu, météo, saison, moment
+   EVER · Contexte : lieu, météo, saison, moment
 
    Sources ouvertes, sans clé et sans compte :
      - Open-Météo pour la météo
