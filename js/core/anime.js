@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Illustrations animées
+   EVER : Illustrations animées
 
    Pourquoi pas LottieFiles, puisque c'était la demande
 

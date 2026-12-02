@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Moteur de roulette
+   EVER · Moteur de roulette
 
    Un seul moteur pour les activités, les aliments, les cadeaux,
    les films, les series et tout ce qui viendra ensuite.

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Composants
+   EVER : Composants
    ============================================================ */
 
 /* ============================================================
@@ -1705,12 +1705,15 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
 }
 
 /* La barre du haut */
-#topbar {
+/* Par classe et pas par id : un id écrasait le verre Aurora
+   (:root[data-theme="dark"] .topbar). */
+.topbar {
   background: color-mix(in srgb, var(--bg) 68%, transparent);
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
 }
-#topbar.scrolled { box-shadow: 0 1px 0 var(--hairline), 0 8px 24px -14px rgba(20,17,15,.24); }
+
+.topbar.scrolled { box-shadow: 0 1px 0 var(--hairline), 0 8px 24px -14px rgba(20,17,15,.24); }
 
 /* Les boutons ronds du haut */
 .tbtn {
@@ -2605,7 +2608,8 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
 }
 @media (prefers-reduced-motion: reduce) {
   .anime, .m-flotte, .m-respire, .m-tourne, .m-tourne-lent,
-  .m-bat, .m-brille, .m-saute, .m-touche { animation: none !important; }
+  .m-bat, .m-brille, .m-saute, .m-touche { animation: none; }
+  :root :is(.anime, .m-flotte, .m-respire, .m-tourne, .m-tourne-lent, .m-bat, .m-brille, .m-saute, .m-touche) { animation: none; }
 }
 
 /* ============================================================
@@ -2646,7 +2650,9 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
 .banner.warn { border-left-color: var(--warn); }
 .banner.danger { border-left-color: var(--danger); }
 
-/* Les puces de filtre : la sélectionnée prend la couleur pleine. */
+/* Les puces de filtre : la sélectionnée prend la couleur pleine.
+   Son icône suit la couleur du texte de la puce : blanc sur la
+   couleur en clair, encre sur la lentille claire en sombre. */
 .chip.on {
   background: linear-gradient(140deg,
     color-mix(in srgb, var(--accent) 88%, white),
@@ -2654,7 +2660,7 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
   color: #fff;
   box-shadow: 0 5px 14px -8px var(--accent);
 }
-.chip.on svg { color: #fff; }
+.chip.on svg { color: inherit; }
 
 /* ============================================================
    39. PLUS DE BLANC SUR LE CÔTÉ
@@ -2664,7 +2670,10 @@ footer#codexFoot { padding: 22px var(--gut) 34px; display: flex; justify-content
    entière défilable de quelques pixels vers la droite, et on voit
    une bande claire apparaître au bord.
    ============================================================ */
-html, body { overflow-x: hidden; max-width: 100%; }
+/* `clip` et pas `hidden` : avec `hidden` sur html ET body, body
+   devient un conteneur de défilement et la barre du haut (sticky)
+   se cale sur lui, donc elle part avec la page. */
+html, body { overflow-x: clip; max-width: 100%; }
 .view, .wrap, .section { max-width: 100%; }
 .wrap { overflow-x: clip; }
 
@@ -3035,3 +3044,1577 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .sheet:has(> .retourpop) > .mbody > .sechead:first-child {
   margin-top: 34px;
 }
+
+/* ============================================================
+   47. Icône de ligne lisible en Aurora
+
+   En sombre, l'accent par défaut est un cyan très clair (#8FD8F0) :
+   l'icône blanche posée dessus tombait à un contraste de 1,6:1.
+   Sur cet accent-là, l'icône passe en encre foncée.
+   ============================================================ */
+:root[data-theme="dark"] body[data-accent="brand"] .rowitem .ic:not(.marque) { color: #061015; }
+
+/* La feuille reçoit le focus à l'ouverture (lecteur d'écran,
+   clavier) : pas d'anneau sur la feuille elle-même. */
+.sheet:focus { outline: none; }
+
+/* ============================================================
+   48. Sortir : en-tête et bouton du guide
+
+   Les pastilles de l'en-tête (lieu, météo, idées, distance) vont
+   à la ligne à 390 px au lieu de couper « 50 km » au bord droit.
+   La classe .pucesact remplace .row, que finition.css force sur
+   une seule ligne défilante.
+
+   Le bouton du guide tient sur toute la largeur : l'icône à
+   gauche, la flèche à droite, le nom coupé proprement s'il est long.
+   ============================================================ */
+.tete-act > .pucesact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tete-act > .pucesact > .chip { flex: none; max-width: 100%; }
+.btn.guidebtn { margin-top: 8px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; padding: 0 14px 0 16px; }
+.btn.guidebtn .gico { display: inline-flex; align-items: center; flex: none; }
+.btn.guidebtn .gfleche { opacity: .55; }
+.btn.guidebtn .gnom { flex: 1; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ============================================================
+   49. Navigation v2 (docs/DESIGN.md, §1 et §3)
+
+   Barre du bas en icônes seules, barre du haut à trois zones,
+   sous-navigation segmentée, recherche plein écran, Aujourd'hui
+   et Moi. Tout est en verre neutre : la couleur ne vit que dans
+   le contenu des univers, jamais dans la navigation.
+
+   Les sélecteurs par id (#tabbar) l'emportent sur les règles du
+   thème sombre d'aurora.css et de finition.css, chargées après
+   cette feuille, sans recourir à !important.
+   ============================================================ */
+
+/* ---------- 49.1 Barre du bas : la lentille de l'onglet actif ---------- */
+:root[data-theme] #tabbar button {
+  position: relative;
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme] #tabbar button svg { width: 23px; height: 23px; transition: fill-opacity var(--d-base) var(--ease); }
+/* Même teinte partout : l'actif se reconnaît à sa lentille de verre
+   plus dense et à son glyphe rempli, pas à une couleur. */
+:root[data-theme] #tabbar button.on svg { fill: currentColor; fill-opacity: .22; stroke-width: 2.05; }
+:root[data-theme="light"] #tabbar button.on {
+  width: 60px; height: 50px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255,255,255,.98), rgba(255,255,255,.72));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.07), 0 8px 18px -10px rgba(20,17,15,.35);
+}
+:root[data-theme="dark"] #tabbar button { width: 56px; color: rgba(243,246,248,.92); }
+/* 60 px : la lentille reste dans sa case, même aux deux bouts. */
+:root[data-theme="dark"] #tabbar button.on {
+  width: 60px; height: 52px;
+  background: linear-gradient(180deg, rgba(255,255,255,.30), rgba(255,255,255,.09));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.7), inset 0 -2px 5px rgba(255,255,255,.1),
+              inset 0 0 0 1px rgba(255,255,255,.06), 0 8px 18px -8px rgba(0,0,0,.6);
+}
+:root[data-theme="light"] .tabbar {
+  background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(255,255,255,.62));
+  -webkit-backdrop-filter: blur(26px) saturate(190%); backdrop-filter: blur(26px) saturate(190%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(16,14,13,.06), 0 18px 40px -18px rgba(20,17,15,.35);
+}
+/* Le nom de l'onglet, à l'appui long seulement. */
+.bullenom {
+  position: absolute; bottom: calc(100% + 10px); left: 50%;
+  transform: translate(-50%, 6px); opacity: 0; pointer-events: none;
+  padding: 7px 14px; border-radius: 999px; white-space: nowrap;
+  font-size: 13px; font-weight: 700; color: var(--ink);
+  background: color-mix(in srgb, var(--bg-elev) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: inset 0 0 0 1px var(--hairline), var(--sh-2);
+  transition: opacity var(--d-base) var(--ease), transform var(--d-base) var(--spring);
+}
+:root[data-theme="dark"] .bullenom {
+  background: linear-gradient(170deg, rgba(40,52,62,.9), rgba(16,24,31,.92));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), 0 14px 30px -14px rgba(0,0,0,.8);
+}
+.bullenom.on { opacity: 1; transform: translate(-50%, 0); }
+/* Sur grand écran aussi, des icônes seules. */
+@media (min-width: 900px) {
+  :root[data-theme] #tabbar button { min-width: 0; width: 64px; padding: 0; }
+  :root[data-theme] #tabbar button.on { width: 72px; }
+}
+
+/* Aujourd'hui et Moi n'appartiennent à aucun univers : un accent
+   neutre en clair (le rouge de la marque teintait les cartes), le
+   cyan d'Aurora, déjà neutre, en sombre. */
+:root[data-theme="light"] body[data-accent="neutre"] {
+  --accent: #5F5A57; --accent-2: #8A8480; --accent-deep: #2B2725; --accent-soft: #EFECEA;
+}
+
+/* ---------- 49.2 Barre du haut : titre, sous-titre, avatar, synchro ---------- */
+.topbar .title {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  line-height: 1.15;
+}
+.topbar .title .t1 { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .title .t2 { display: none; font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-top: 1px; }
+.topbar .title.a-sous .t2 { display: block; }
+.avatarbulle { position: relative; flex: none; display: grid; }
+/* Le point de synchro : du verre plein quand tout est parti, un
+   anneau creux quand quelque chose attend. Jamais de couleur. */
+.syncpoint {
+  position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%;
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+.syncpoint[data-etat="ok"] { background: linear-gradient(180deg, var(--ink), color-mix(in srgb, var(--ink) 72%, transparent)); }
+.syncpoint[data-etat="attente"] {
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  box-shadow: inset 0 0 0 1.8px var(--ink), 0 0 0 2.5px color-mix(in srgb, var(--bg) 82%, transparent);
+}
+
+/* ---------- 49.3 Sous-navigation : contrôle segmenté en verre ---------- */
+.sousnav {
+  position: sticky; z-index: 66; top: var(--topbar);
+  padding: 8px var(--gut) 4px;
+  pointer-events: none;
+}
+:root[data-theme="dark"] .sousnav { top: calc(var(--safe-t) + 64px); padding: 8px 16px 4px; }
+.sousnav-in {
+  pointer-events: auto;
+  display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 2px;
+  height: 40px; padding: 4px; border-radius: 999px;
+  max-width: 560px; margin: 0 auto;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: inset 0 0 0 1px var(--hairline), 0 10px 24px -16px rgba(20,17,15,.3);
+}
+:root[data-theme="dark"] .sousnav-in {
+  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.045) 55%, rgba(255,255,255,.08));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.07), 0 16px 34px -18px rgba(0,0,0,.85);
+}
+.sousnav-in button {
+  min-width: 0; height: 32px; border-radius: 999px; padding: 0 6px;
+  font-size: 13.5px; font-weight: 600; letter-spacing: -.005em; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background var(--d-fast) var(--ease), box-shadow var(--d-fast) var(--ease), color var(--d-fast);
+}
+.sousnav-in button:active { transform: scale(.97); }
+/* L'actif : un verre plus dense et du gras, même teinte de texte. */
+.sousnav-in button.on {
+  font-weight: 760; color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.98), rgba(255,255,255,.78));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.06), 0 4px 12px -6px rgba(20,17,15,.28);
+}
+:root[data-theme="dark"] .sousnav-in button { color: rgba(243,246,248,.82); }
+:root[data-theme="dark"] .sousnav-in button.on {
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,.09));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.6), inset 0 0 0 1px rgba(255,255,255,.07), 0 6px 14px -8px rgba(0,0,0,.6);
+}
+/* Sous la sous-navigation, la barre de recherche du Codex défile
+   avec la page : deux bandeaux collés mangeaient l'écran. */
+body.a-sousnav .searchbar { position: static; }
+
+/* ---------- 49.4 Recherche plein écran ---------- */
+.sheet.plein { height: var(--vh-utile, 100vh); border-radius: 0; padding-top: var(--safe-t); }
+.recherche { padding-top: 22px; }
+.recherche h2 { font-size: 28px; font-weight: 800; letter-spacing: -.03em; margin-bottom: 14px; }
+.recherche .search { height: 52px; }
+.recherche-res { margin-top: 4px; }
+.recherche-groupe { display: flex; align-items: center; gap: 6px; margin-top: 20px; }
+.recherche-groupe svg { width: 14px; height: 14px; }
+.recherche-aide { color: var(--muted); font-size: 14px; margin: 18px 2px 12px; }
+.recherche-idees { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* L'icône d'une ligne de navigation (recherche, Moi) : du verre
+   neutre, jamais la couleur d'un univers. */
+:root[data-theme] body .list .rowitem .ic.neutre:not(.marque) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] body .list .rowitem .ic.neutre:not(.marque) {
+  background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.06));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+
+/* ---------- 49.5 Toast avec action (Annuler) ---------- */
+/* Il ne capte les touchers que visible : effacé, il laissait mort le
+   bouton juste dessous (« J'ai mangé ça » de Délices). */
+.toast.avec-action.on { pointer-events: auto; }
+.toast.avec-action { display: flex; align-items: center; justify-content: center; gap: 12px; padding-right: 8px; }
+.toast-act {
+  flex: none; padding: 7px 13px; border-radius: 999px;
+  font-size: 13px; font-weight: 800; color: inherit;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+/* ---------- 49.6 Aujourd'hui ---------- */
+.aujourdhui { padding-top: 12px; padding-bottom: 8px; }
+.auj-tete { display: flex; justify-content: center; }
+.chip.auj-lieu { height: 32px; padding: 0 14px 0 11px; font-size: 13px; gap: 6px; max-width: 100%; color: var(--ink); }
+.chip.auj-lieu span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip.auj-lieu svg { width: 15px; height: 15px; }
+.auj-meteo { color: var(--muted); font-weight: 600; }
+.auj-gestes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 18px 0 18px; }
+.auj-geste { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; }
+.auj-geste .iconbtn { width: 58px; height: 58px; color: var(--ink); }
+.auj-geste .iconbtn svg { width: 23px; height: 23px; }
+.auj-geste small { font-size: 12px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
+.panel.auj-carte {
+  display: flex; align-items: center; gap: 14px;
+  width: 100%; text-align: left; color: var(--ink);
+  padding: 14px; border-radius: 22px;
+  transition: transform var(--d-fast) var(--spring);
+}
+button.panel.auj-carte:active { transform: scale(.985); }
+.panel.auj-carte + .panel.auj-carte { margin-top: 12px; }
+.auj-carte .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.auj-carte .tx small { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.auj-carte .tx b { font-size: 16px; font-weight: 750; letter-spacing: -.012em; line-height: 1.25; }
+.auj-sous { font-size: 13px; color: var(--ink-2); line-height: 1.38; }
+.auj-plus { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.auj-note { font-size: 11px; color: var(--muted); margin-top: 5px; line-height: 1.3; }
+.auj-chev { flex: none; color: var(--faint); display: grid; }
+.auj-chev svg { width: 16px; height: 16px; }
+.auj-ic {
+  flex: none; width: 46px; height: 46px; border-radius: 15px;
+  display: grid; place-items: center; color: var(--ink);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .auj-ic, :root[data-theme="dark"] .auj-feu {
+  background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.05));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+.auj-vis {
+  flex: none; position: relative; width: 96px; height: 96px; border-radius: 16px; overflow: hidden;
+  background: color-mix(in srgb, var(--surface-3) 60%, transparent);
+}
+.auj-vis > * { width: 100%; height: 100%; }
+/* En aperçu, les vignettes suffisent : les noms sont dans le texte. */
+.auj-vis .mini small { display: none; }
+.auj-vis img { width: 100%; height: 100%; object-fit: cover; }
+/* Le feu du bilan : une pastille de verre, la teinte seulement dans
+   le disque de contenu. */
+.auj-feu {
+  flex: none; width: 46px; height: 46px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.auj-feu i { width: 16px; height: 16px; border-radius: 50%; background: var(--faint); box-shadow: inset 0 1px 1px rgba(255,255,255,.45); }
+.auj-feu[data-feu="vert"] i { background: #34B37A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(52,179,122,.55); }
+.auj-feu[data-feu="orange"] i { background: #E7A23A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(231,162,58,.55); }
+.auj-feu[data-feu="rouge"] i { background: #E4574B; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 12px rgba(228,87,75,.55); }
+.auj-brief.inactif { opacity: .7; }
+.auj-brief .tx b { font-size: 15px; }
+.premierpas .tx small { letter-spacing: .07em; }
+
+/* La tenue du jour : la tenue en haut (un toucher ouvre Style), les
+   deux gestes du matin dessous. Portée, la carte tient en une ligne. */
+.panel.auj-tenue:not(.vide) { flex-direction: column; align-items: stretch; gap: 12px; }
+.auj-tenue-haut, .auj-tenue-ligne {
+  display: flex; align-items: center; gap: 14px; min-width: 0;
+  width: 100%; padding: 0; border: 0; background: none;
+  text-align: left; color: inherit; font: inherit; cursor: pointer;
+}
+.auj-tenue-haut:active, .auj-tenue-ligne:active { opacity: .8; }
+.auj-tenue .auj-vis { width: 84px; height: 84px; }
+/* En vignette, les pièces remplissent leur case : pas de marge
+   intérieure qui les réduirait à des pictogrammes. */
+.auj-vis .mosaique { gap: 3px; padding: 3px; }
+.auj-vis .mini { padding: 0; border-radius: 11px; }
+:root .auj-vis .mini .mvis > .vis3d { inset: 2px; }
+.auj-tenue .tx .auj-sous {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.auj-tenue .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auj-tenue-act { display: flex; gap: 10px; }
+.auj-tenue-act .btn { min-width: 0; }
+.panel.auj-tenue.portee { flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; }
+.auj-tenue.portee .auj-tenue-ligne { flex: 1; gap: 12px; }
+.auj-tenue.portee .auj-vis { width: 48px; height: 48px; border-radius: 13px; }
+.auj-tenue.portee .tx b { display: inline-flex; align-items: center; gap: 5px; font-size: 15px; }
+.auj-tenue.portee .tx b svg { width: 15px; height: 15px; flex: none; }
+.auj-tenue.portee .tx .auj-sous { -webkit-line-clamp: 1; }
+.auj-tenue.portee .btn { flex: none; }
+
+/* ---------- 49.7 Moi ---------- */
+.moi { padding-top: 14px; }
+.moi-cherche { margin-bottom: 14px; }
+.panel.moi-compte { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 22px; }
+.moi-avatar {
+  position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; font-size: 26px; font-weight: 800; color: var(--ink);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .moi-avatar {
+  background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.06));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.07);
+}
+.moi-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.moi-compte .tx { flex: 1; min-width: 0; }
+.moi-compte .tx b { display: block; font-size: 17px; font-weight: 750; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moi-compte .tx small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.moi-compte .btn { flex: none; }
+.moi-groupe .ftitre { margin: 22px 6px 8px; }
+.moi-vide { color: var(--muted); font-size: 14px; text-align: center; margin-top: 24px; }
+
+/* Les titres de groupe de Moi et de la recherche restent neutres :
+   pas de trait à la couleur de l'univers dans la navigation. */
+.moi-groupe .ftitre, .recherche .ftitre { padding-left: 6px; }
+.moi-groupe .ftitre::before, .recherche .ftitre::before { display: none; }
+
+/* ---------- 49.8 Toast : jamais coincé dans la moitié de l'écran ----------
+   Le toast est centré par left: 50%, ce qui limitait sa largeur
+   automatique à la moitié de l'écran : un message un peu long
+   s'empilait sur quatre lignes et débordait de sa pilule. */
+:root[data-theme] body .toast {
+  width: max-content; max-width: calc(100vw - 40px);
+  height: auto; min-height: 46px; padding-top: 11px; padding-bottom: 11px; line-height: 1.35;
+}
+:root[data-theme] body .toast.avec-action { padding-right: 8px; }
+
+/* ---------- 50. Brief du jour ----------
+   La carte d'Aujourd'hui (titre, 3 puces) et sa feuille plein écran.
+   Le verre reste neutre ; la couleur n'apparaît que dans le contenu
+   (pastilles de section, numéros, variations). */
+.auj-brief { align-items: flex-start; }
+.auj-brief .auj-chev { align-self: center; }
+.auj-puces { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.auj-puces span {
+  position: relative; padding-left: 13px;
+  font-size: 13px; line-height: 1.35; color: var(--ink-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.auj-puces span::before {
+  content: ''; position: absolute; left: 1px; top: .55em;
+  width: 5px; height: 5px; border-radius: 50%; background: var(--faint);
+}
+
+/* Les teintes de contenu, une par section */
+[data-teinte="ciel"]   { --t: #4FA8E8; }
+[data-teinte="rose"]   { --t: #E9719E; }
+[data-teinte="violet"] { --t: #9B7CF0; }
+[data-teinte="ambre"]  { --t: #E3A13A; }
+[data-teinte="menthe"] { --t: #2FB487; }
+[data-teinte="bleu"]   { --t: #5E82F0; }
+[data-teinte="nuit"]   { --t: #7D8FD6; }
+[data-teinte="corail"] { --t: #EE7D5E; }
+[data-teinte="vert"]   { --t: #44B97A; }
+
+.brief { padding-top: 26px; padding-bottom: 40px; }
+.brief-tete { padding: 0 4px 6px; }
+.brief-tete small { display: block; font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.brief-tete h2 { font-size: 27px; font-weight: 800; letter-spacing: -.03em; line-height: 1.12; margin-top: 6px; padding-right: 36px; }
+.brief-tete h2::first-letter { text-transform: uppercase; }
+.brief-meta { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.brief-actions { display: flex; gap: 8px; margin-top: 16px; }
+.brief-actions .btn svg { width: 15px; height: 15px; }
+.brief-actions .btn[disabled] { opacity: .6; }
+
+.panel.brief-sec { margin-top: 14px; padding: 16px 16px 15px; border-radius: 22px; }
+.brief-sec-tete { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brief-sec-tete h3 { font-size: 15.5px; font-weight: 750; letter-spacing: -.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-pastille {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--t);
+  background: color-mix(in srgb, var(--t) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t) 22%, transparent);
+}
+:root[data-theme="dark"] .brief-pastille {
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--t) 34%, transparent), color-mix(in srgb, var(--t) 12%, transparent));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px color-mix(in srgb, var(--t) 30%, transparent);
+}
+.brief-pastille svg { width: 15px; height: 15px; }
+.brief-dom {
+  flex: none; font-size: 11.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px;
+  color: var(--t); background: color-mix(in srgb, var(--t) 14%, transparent);
+}
+.brief-quand { margin-left: auto; flex: none; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+
+.brief-items { display: flex; flex-direction: column; margin-top: 10px; }
+.brief-item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%;
+  text-align: left; color: var(--ink); padding: 10px 0 0;
+}
+.brief-items .brief-item + .brief-item { margin-top: 10px; border-top: 1px solid var(--hairline); }
+button.brief-item { background: none; border: 0; font: inherit; cursor: pointer; }
+button.brief-item:active { opacity: .7; }
+.brief-it-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.brief-it-tx b { font-size: 15px; font-weight: 700; line-height: 1.3; letter-spacing: -.005em; }
+.brief-it-tx > span { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-chev { flex: none; color: var(--faint); align-self: center; display: grid; }
+.brief-chev svg { width: 14px; height: 14px; }
+.brief-appli { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; color: var(--ink); font-weight: 600; }
+.brief-appli svg { flex: none; width: 13px; height: 13px; margin-top: 3px; color: var(--t); }
+.brief-it-tx .brief-appli { color: var(--ink); }
+.brief-note { font-style: normal; font-size: 11.5px; color: var(--muted); }
+.brief-pied-it { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 11.5px; line-height: 1.3; }
+.brief-it-tx > .brief-pied-it { color: var(--muted); }
+.brief-src { color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+a.brief-src { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 2px; }
+.brief-nv {
+  font-size: 10.5px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 7px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+
+/* Les 5 idées : numérotées, la seule section à 5 éléments. */
+.brief-num {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; margin-top: -1px;
+  display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--t);
+  background: color-mix(in srgb, var(--t) 15%, transparent);
+}
+.brief-items.idees .brief-item + .brief-item { margin-top: 8px; padding-top: 8px; }
+.brief-items.idees .brief-it-tx b { font-size: 14.5px; }
+.brief-items.idees .brief-it-tx > span { font-size: 13.5px; }
+
+/* Crypto : trois tuiles, la couleur seulement dans la variation. */
+.brief-crypto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.brief-coin {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 11px; border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-3) 45%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .brief-coin {
+  background: linear-gradient(160deg, rgba(255,255,255,.1), rgba(255,255,255,.03));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+.brief-coin small { font-size: 11px; font-weight: 750; letter-spacing: .08em; color: var(--muted); }
+.brief-coin b { font-size: 14.5px; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brief-var { font-size: 12px; font-weight: 700; }
+.brief-var[data-sens="haut"] { color: #2FA874; }
+.brief-var[data-sens="bas"] { color: #DE5A4E; }
+:root[data-theme="dark"] .brief-var[data-sens="haut"] { color: #5AD39B; }
+:root[data-theme="dark"] .brief-var[data-sens="bas"] { color: #FF8A7E; }
+.brief-coin-src { margin-top: 8px; }
+.brief-crypto + .brief-coin-src + .brief-items { margin-top: 4px; }
+
+/* Les états : en préparation (borné par le délai de l'IA), absent. */
+.brief-attente { display: flex; flex-direction: column; gap: 9px; margin-top: 14px; }
+.brief-attente i {
+  display: block; height: 11px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--hairline) 0%, var(--hairline-strong) 50%, var(--hairline) 100%);
+  background-size: 200% 100%; animation: brief-reflet 1.4s ease-in-out infinite;
+}
+.brief-attente i.court { width: 58%; }
+@keyframes brief-reflet { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .brief-attente i { animation: none; } }
+.brief-absent { margin-top: 10px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.brief-rien { margin-top: 20px; text-align: center; }
+
+/* La leçon : insight, erreur commune, action, question active. */
+.brief-lecon { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.brief-duo { display: flex; flex-direction: column; gap: 3px; padding-left: 12px; box-shadow: inset 2px 0 0 var(--hairline-strong); }
+.brief-duo.action { box-shadow: inset 2px 0 0 var(--t); }
+.brief-duo-lab { font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.brief-duo > span:last-child { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-question {
+  padding: 13px 13px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-3) 40%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .brief-question {
+  background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,.02));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.1), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+.brief-q-lab { display: block; font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--t); }
+.brief-question p { font-size: 14.5px; font-weight: 650; line-height: 1.4; margin-top: 5px; }
+.brief-champ { display: block; margin: 10px 0 8px; }
+.brief-champ textarea {
+  display: block; width: 100%; min-height: 64px; resize: none; padding: 10px 12px; border-radius: 12px;
+  font: inherit; font-size: 16px; line-height: 1.4; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--hairline);
+}
+.brief-champ textarea:focus { outline: none; border-color: var(--hairline-strong); }
+.brief-rep { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.brief-rep span { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.brief-rep .btn { flex: none; min-height: 32px; }
+
+.brief-sources { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 18px 4px 0; font-size: 11.5px; color: var(--muted); }
+.brief-sources > span { width: 100%; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; font-size: 10.5px; }
+.brief-sources a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 2px; }
+.brief-legal { margin: 14px 4px 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.brief-regler { margin-top: 10px; }
+
+/* Réglages > Brief du jour : sections et ordre */
+.brief-regl h2 { font-size: 22px; }
+.brief-regl .mdesc { margin-top: 6px; margin-bottom: 14px; }
+.brief-regl-ligne { gap: 10px; }
+.brief-regl-ord { display: flex; gap: 4px; flex: none; }
+.brief-regl-ord .iconbtn { width: 32px; height: 32px; }
+.brief-regl-ligne .tx b { font-size: 14.5px; line-height: 1.25; }
+.brief-regl-ord .iconbtn svg { width: 15px; height: 15px; transform: rotate(90deg); }
+.brief-regl-ord .iconbtn[disabled] { opacity: .3; }
+button.switch { border: 0; padding: 0; cursor: pointer; }
+
+/* La vue « affiche » : la feuille seule, sur papier, en deux
+   colonnes, chaque section avec sa couleur. */
+@media print {
+  @page { margin: 12mm; }
+  body.brief-impression {
+    --ink: #15110F; --ink-2: #3F3936; --muted: #6E6662; --faint: #A39B96;
+    --hairline: rgba(0,0,0,.1); --hairline-strong: rgba(0,0,0,.18);
+    background: #fff; color: #15110F;
+  }
+  body.brief-impression::before, body.brief-impression::after { display: none; }
+  body.brief-impression > :not(#ov) { display: none; }
+  body.brief-impression #ov { position: static; display: block; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body.brief-impression #sheet {
+    position: static; max-width: none; height: auto; max-height: none; overflow: visible;
+    transform: none; opacity: 1; background: #fff; box-shadow: none; border-radius: 0; padding: 0;
+  }
+  html:has(body.brief-impression) { background: #fff; }
+  body.brief-impression #sheet :is(.close, .retourpop, .grabber, .brief-actions, .brief-regler, .brief-champ, [data-rep-ok], [data-rep-modif], .brief-attente, .brief-chev) { display: none; }
+  body.brief-impression #sheet .brief-var[data-sens="haut"] { color: #1F8A5B; }
+  body.brief-impression #sheet .brief-var[data-sens="bas"] { color: #C2412F; }
+  body.brief-impression #sheet .brief { column-count: 2; column-gap: 16px; padding: 0; }
+  body.brief-impression #sheet .brief-tete { column-span: all; padding: 0 0 14px; margin-bottom: 4px; border-bottom: 3px solid #15110F; }
+  body.brief-impression #sheet .brief-tete h2 { font-size: 34px; padding: 0; }
+  body.brief-impression #sheet .brief-sec {
+    break-inside: avoid; margin: 0 0 14px; padding: 12px 13px;
+    background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none;
+    border-radius: 14px; box-shadow: inset 0 4px 0 var(--t, #15110F), inset 0 0 0 1px rgba(0,0,0,.1);
+  }
+  body.brief-impression #sheet .brief-coin { background: #F4F1EF; box-shadow: none; }
+  body.brief-impression #sheet .brief-question { background: #F7F4F2; box-shadow: none; }
+  body.brief-impression #sheet :is(.brief-sources, .brief-legal) { column-span: all; }
+  body.brief-impression #sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* ============================================================
+   50. Bilan v2 : Forme > Santé et Alimentation
+
+   Le feu reste une pastille de verre (.auj-feu), la teinte ne
+   vit que dans les petits disques. Pas de fond coloré, pas de
+   bordure colorée : on lit la phrase, les valeurs et les repères.
+   ============================================================ */
+.panel.bilan2 { padding: 16px 16px 12px; border-radius: 24px; }
+.b2tete { display: flex; align-items: center; gap: 14px; }
+.b2tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.b2tx small { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.b2tx b { font-size: 17px; font-weight: 750; letter-spacing: -.015em; line-height: 1.28; }
+.b2vide { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin-top: 12px; }
+
+.b2lignes { list-style: none; margin: 14px 0 0; padding: 0; }
+.b2l { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--hairline); }
+.b2l:first-child { border-top: 0; padding-top: 4px; }
+.b2c { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.b2h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.b2h b { font-size: 14.5px; font-weight: 720; }
+.b2v { font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.b2c small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.b2c small em { font-style: normal; font-weight: 700; color: var(--ink-2); }
+
+/* Le point de chaque ligne : un petit verre, la couleur au centre. */
+.b2pt {
+  flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.b2pt i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); box-shadow: inset 0 1px 1px rgba(255,255,255,.45); }
+[data-niveau="surveiller"] > .b2pt i { background: #E7A23A; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 8px rgba(231,162,58,.5); }
+[data-niveau="medecin"] > .b2pt i { background: #E4574B; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), 0 0 8px rgba(228,87,75,.5); }
+:root[data-theme="dark"] .b2pt {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.05);
+}
+
+.b2plus {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  margin-top: 6px; padding: 10px 0 2px; border-top: 1px solid var(--hairline);
+  font-size: 13px; font-weight: 650; color: var(--ink-2); text-align: left;
+}
+.b2plus svg { flex: none; width: 14px; height: 14px; color: var(--faint); }
+.b2pied { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.35; }
+
+/* Le détail (repli « Signaux à surveiller », fiche nutrition). */
+.b2det { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.b2det:first-child { border-top: 0; padding-top: 2px; }
+.b2det p { font-size: 13px; color: var(--ink-2); line-height: 1.45; margin-top: 4px; }
+.b2det .b2faire { display: flex; gap: 6px; align-items: flex-start; color: var(--ink); font-weight: 620; }
+.b2det .b2faire svg { flex: none; margin-top: 3px; width: 13px; height: 13px; }
+.b2rien { font-size: 13.5px; color: var(--ink-2); }
+.b2okliste { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 8px; }
+.b2eti { font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.b2okl { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.b2okl span:first-child { display: flex; align-items: center; gap: 7px; font-weight: 620; }
+.b2okl span:first-child svg { color: var(--muted); }
+.b2okl span:last-child { color: var(--ink-2); white-space: nowrap; }
+.panel.bilan2-det { padding: 14px 16px; border-radius: 22px; }
+
+/* Les quatre tuiles datées : en ligne (illustration, nom, valeur,
+   date) pour que la page tienne en un écran et demi. La date reste
+   discrète, sous la valeur. components.css est chargé avant
+   aurora.css et finition.css : d'où les sélecteurs un peu plus
+   précis que les leurs. */
+.mesures.datees .mesure.avecvis { flex-direction: row; align-items: center; gap: 10px; padding: 12px; border-radius: 22px; }
+.mesures.datees .mesure .mvis3d { width: 44px; height: 44px; }
+.mesures.datees .mesure .mtx { gap: 1px; }
+.mesures.datees .mesure .mtx b { font-size: 19px; }
+.mesure .mtx small.mdate { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+/* Saisir prend la place qu'il lui faut, « + Séance » sa largeur. */
+.section .actsante { grid-template-columns: minmax(0, 1fr) auto 54px; }
+
+/* « Mon sport › » : une ligne de verre qui mène à la page Sport. */
+.panel.ligne-sport {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; color: var(--ink);
+  padding: 12px 14px; border-radius: 22px;
+  transition: transform var(--d-fast) var(--spring);
+}
+.panel.ligne-sport:active { transform: scale(.985); }
+.ligne-sport .auj-ic { width: 40px; height: 40px; border-radius: 13px; }
+.ligne-sport .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ligne-sport .tx b { font-size: 15px; font-weight: 720; }
+.ligne-sport .tx small { font-size: 12.5px; color: var(--muted); }
+
+/* Les replis : une ligne de verre, un chevron qui pivote. */
+.replis { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; }
+.repli {
+  background: var(--surface); border-radius: 20px; box-shadow: var(--sh-1), var(--sh-inset);
+  overflow: hidden;
+}
+.repli > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; min-height: 52px;
+  -webkit-tap-highlight-color: transparent;
+}
+.repli > summary::-webkit-details-marker { display: none; }
+.repli > summary .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.repli > summary .tx b { font-size: 15px; font-weight: 700; }
+.repli > summary .tx small { font-size: 12px; color: var(--muted); }
+.repli .rchev { flex: none; display: grid; color: var(--faint); transition: transform var(--d-fast) var(--spring); }
+.repli[open] > summary .rchev { transform: rotate(90deg); }
+.repli .rcorps { padding: 2px 16px 16px; }
+.repli .rcorps > .section:first-child, .repli .rcorps .tendances + .section { padding-top: 12px; }
+.repli .rcorps .seg.full { margin-top: 0; }
+.repli .rcorps .santelien { box-shadow: var(--sh-inset); }
+
+/* La réponse de l'IA : un verdict, puis des actions numérotées. */
+.ia-verdict { display: flex; gap: 10px; align-items: flex-start; }
+.ia-verdict svg { flex: none; margin-top: 2px; color: var(--muted); }
+.ia-verdict p { font-size: 14px; line-height: 1.5; }
+.list.ia-actions { margin-top: 12px; }
+.ia-actions .ic { font-size: 13px; font-weight: 750; }
+
+/* Alimentation : le mini-bilan en tête, les macros sur une ligne. */
+.panel.nutri-bilan {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: var(--ink);
+  margin-top: 10px; padding: 12px 14px; border-radius: 22px;
+  transition: transform var(--d-fast) var(--spring);
+}
+.panel.nutri-bilan:active { transform: scale(.985); }
+.nutri-bilan .auj-feu { width: 38px; height: 38px; }
+.nutri-bilan .auj-feu i { width: 13px; height: 13px; }
+.nutri-bilan .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nutri-bilan .tx b { font-size: 14.5px; font-weight: 720; line-height: 1.3; }
+.nutri-bilan .tx small { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+
+.repli.macros-pli { margin-top: 12px; }
+.macros-pli > summary { padding: 12px 16px; min-height: 46px; }
+.macros-ligne { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.macros-ligne span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.macros-ligne small { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.macros-ligne i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.macros-ligne b { font-size: 15px; font-weight: 750; color: var(--ink); white-space: nowrap; }
+.repli .rcorps.macros-jour { margin-top: 0; border-radius: 0; padding-top: 4px; }
+.macro-extra { font-size: 13px; }
+.macro-extra span:first-child { font-weight: 700; }
+
+/* ============================================================
+   51. Tenues v2 (docs/PLAN.md, 3A)
+
+   Style > Tenues : la tenue héros tirée de mes tenues, ses deux
+   actions, la rangée des moods du jour ; puis Mes tenues avec le
+   filtre « De saison », l'éditeur unique et les idées de l'IA.
+   La couleur ne vit que dans la carte de la tenue (la teinte de
+   son premier mood) ; tout le reste est en verre neutre.
+   ============================================================ */
+
+/* ---------- 51.1 Pour aujourd'hui ---------- */
+.tj > .secbar { margin-top: 6px; }
+/* La météo en pastille de verre, à droite du titre. */
+.tj-meteo {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 34px; padding: 0 13px 0 11px;
+  border-radius: 999px; font-size: 13px; color: var(--ink-2);
+  background: var(--glass, var(--surface)); box-shadow: var(--glass-rim, var(--sh-inset));
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px)); backdrop-filter: var(--glass-blur, blur(20px));
+}
+.tj-meteo b { font-size: 15px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tj-meteo svg { opacity: .85; }
+.tj-hero {
+  position: relative; display: flex; flex-direction: column; text-align: left; cursor: pointer;
+  border-radius: 30px; overflow: hidden; isolation: isolate; color: #fff;
+  background: radial-gradient(120% 90% at 25% 0%, color-mix(in srgb, var(--g1) 92%, white 8%), var(--g2) 82%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.08), 0 24px 48px -28px var(--g2);
+  transition: transform var(--d-fast) var(--spring);
+}
+.tj-hero:active { transform: scale(.985); }
+.tj-hero:focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: 3px; }
+/* Un reflet en haut, comme une plaque de verre posée sur la teinte. */
+.tj-hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,0) 38%);
+}
+.tj-vis { display: block; height: 240px; padding: 12px 12px 2px; }
+.tj-vis .tphoto, .tj-vis .tphoto img { display: block; width: 100%; height: 100%; border-radius: 22px; object-fit: cover; }
+.tj-vis .mini small { font-size: 11.5px; }
+.tj-tx { display: flex; flex-direction: column; gap: 4px; padding: 12px 20px 20px; min-width: 0; }
+.tj-tx b { font-size: 25px; font-weight: 820; letter-spacing: -.025em; line-height: 1.12; overflow-wrap: anywhere; }
+.tj-pq {
+  margin-top: 4px; font-size: 13.5px; line-height: 1.42; color: rgba(255,255,255,.86);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.tj-pq i {
+  font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+  margin-right: 7px; color: rgba(255,255,255,.62);
+}
+/* Le surtitre des moods tient sur une ligne, en points de suspension. */
+.tj-tx .tsur, .tcarte .tsur, .tv2-idee .tsur {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  font-size: 10.5px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; opacity: .85;
+}
+.tj-tx .tsur svg, .tcarte .tsur svg, .tv2-idee .tsur svg { flex: none; }
+.tsur > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Les deux pastilles de verre posées sur le visuel. */
+.tj-badge, .tj-fav {
+  position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 5px; color: #fff;
+  background: linear-gradient(160deg, rgba(255,255,255,.32), rgba(255,255,255,.1));
+  -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.55), 0 8px 18px -10px rgba(0,0,0,.6);
+}
+.tj-badge { top: 22px; left: 22px; height: 30px; padding: 0 12px 0 10px; border-radius: 999px; font-size: 12px; font-weight: 750; }
+.tj-fav { top: 20px; right: 20px; width: 30px; height: 30px; border-radius: 50%; justify-content: center; }
+.tj-fav svg { fill: currentColor; }
+.tcarte .tj-fav { top: 18px; right: 18px; }
+.tj-act { display: flex; gap: 10px; margin-top: 12px; }
+.tj-act .btn { min-width: 0; }
+.tj-moods { margin: -2px 0 6px; }
+.tj-plus { display: flex; justify-content: center; margin-top: 10px; }
+.tj-attente { min-height: 400px; display: grid; place-items: center; text-align: center; }
+
+/* Aucune tenue encore : une carte, une action. */
+.tj-vide { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 26px 20px 20px; }
+.tj-vide-ic {
+  width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px; color: var(--ink);
+  background: var(--glass-strong, var(--surface-2)); box-shadow: var(--glass-rim, var(--sh-inset));
+}
+.tj-vide b { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+.tj-vide p { font-size: 13.5px; color: var(--muted); line-height: 1.45; max-width: 30ch; }
+.tj-vide .tj-act { align-self: stretch; flex-direction: column; gap: 8px; margin-top: 12px; }
+.tj-vide > .btn.ghost { margin-top: 2px; }
+.tj-base { margin-top: 22px; }
+.tj-soustitre { font-size: 15px; font-weight: 760; letter-spacing: -.01em; margin-bottom: 4px; }
+
+/* ---------- 51.2 Mes tenues ---------- */
+.tv2-filtres { margin: -2px 0 6px; }
+.tcarte .ttx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* La fiche : saisons et historique sur une ligne discrète. */
+.tv2-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 2px 0 14px; font-size: 13px; color: var(--muted); }
+.tv2-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.tv2-fav.on { color: #F5C451; }
+.tv2-fav.on svg { fill: currentColor; }
+
+/* ---------- 51.3 L'éditeur ---------- */
+.tv2-wrap { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+.champ .lb em { font-style: normal; font-weight: 600; color: var(--faint, var(--muted)); margin-left: 4px; opacity: .8; }
+.chip.tv2-txt { gap: 8px; max-width: 100%; }
+.chip.tv2-txt svg { opacity: .6; }
+
+/* ---------- 51.4 Les idées de l'IA ---------- */
+.tv2-idees { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.tv2-idee { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; }
+.tv2-idee .tsur { color: var(--muted); opacity: 1; max-width: 100%; }
+.tv2-idee b { font-size: 17px; font-weight: 800; letter-spacing: -.015em; }
+.tv2-idee small { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.tv2-idee .btn { margin-top: 6px; align-self: stretch; }
+.tv2-pieces { display: flex; flex-wrap: wrap; gap: 6px; }
+.tv2-pieces i {
+  font-style: normal; font-size: 12.5px; font-weight: 650; padding: 5px 10px; border-radius: 999px;
+  color: var(--ink-2); background: var(--surface-2); box-shadow: var(--sh-inset);
+}
+.tv2-info { display: flex; flex-direction: column; gap: 8px; padding: 18px 4px; text-align: center; }
+.tv2-info b { font-size: 16px; }
+.tv2-info .btn { margin-top: 6px; }
+.brief-pastille.neutre { color: var(--ink-2); background: color-mix(in srgb, var(--surface-3) 60%, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
+:root[data-theme="dark"] .brief-pastille.neutre {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+.brief-pause .brief-absent { margin-top: 8px; }
+.sheet.plein .brief-regl { padding-top: 26px; }
+
+/* ============================================================
+   52. Phase 4 · La coque
+
+   Barre du haut, recherche, Aujourd'hui, Moi, Réglages, Partage,
+   toasts et feuilles génériques, humeur rapide, premier lancement.
+   ============================================================ */
+
+/* ---------- 52.1 Le tiroir fermé ne déborde plus ----------
+   Hors écran par translateX(100%), il gardait son ombre : en thème
+   clair, une bande grise verticale longeait le bord droit de
+   toutes les pages. Fermé, il n'a plus ni ombre ni présence (et
+   ne prend plus le focus du clavier). */
+.drawer:not(.on) {
+  box-shadow: none; visibility: hidden;
+  transition: transform var(--d-slow) var(--spring), visibility 0s linear var(--d-slow), box-shadow 0s linear var(--d-slow);
+}
+.drawer.on { visibility: visible; }
+
+/* ---------- 52.2 Thème clair : la barre du haut en capsule de verre ----------
+   Même géométrie que le thème sombre et que la barre du bas : une
+   pilule de 56 px qui flotte à 16 px des bords. Avant, une bande
+   plate pleine largeur, seul élément de la coque sans verre. */
+:root[data-theme="light"] .topbar {
+  position: sticky; top: calc(var(--safe-t) + 8px);
+  height: 56px; margin: calc(var(--safe-t) + 8px) 16px 0; padding: 0 6px;
+  border-radius: 999px; gap: 6px; border: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(255,255,255,.62));
+  -webkit-backdrop-filter: blur(26px) saturate(190%); backdrop-filter: blur(26px) saturate(190%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(16,14,13,.06), 0 18px 40px -18px rgba(20,17,15,.35);
+}
+:root[data-theme="light"] .topbar.scrolled {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 0 0 1px rgba(16,14,13,.08), 0 18px 40px -16px rgba(20,17,15,.42);
+}
+:root[data-theme="light"] .topbar .title { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+:root[data-theme="light"] .topbar .tbtn {
+  width: 44px; height: 44px;
+  background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.55));
+  box-shadow: inset 0 0 0 1px rgba(16,14,13,.07);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-theme="light"] .sousnav { top: calc(var(--safe-t) + 64px); padding: 8px 16px 4px; }
+/* La zone de l'encoche reste lisible quand le contenu défile dessous. */
+:root[data-theme="light"] body::after {
+  content: ''; position: fixed; left: 0; right: 0; top: 0; z-index: 69; pointer-events: none;
+  height: calc(var(--safe-t) + 14px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 92%, transparent), transparent);
+}
+
+/* ---------- 52.3 Thème clair : les feuilles plein écran (recherche, brief) ----------
+   Un voile sombre à 45 % sous une feuille blanche à 88 % donnait un
+   gris laiteux opaque. Comme en sombre : la page reste visible,
+   floutée, sous un voile léger ; les cartes de verre portent le
+   contenu. */
+:root[data-theme="light"] .ov.plein {
+  padding: 0;
+  background: color-mix(in srgb, var(--bg) 46%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+}
+:root[data-theme="light"] .sheet.plein {
+  max-width: none; height: 100%; max-height: 100vh; border-radius: 0;
+  background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  padding-top: var(--safe-t);
+}
+:root[data-theme="light"] .recherche .search {
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.7));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.08), 0 10px 26px -16px rgba(20,17,15,.35);
+}
+:root[data-theme="light"] .sheet.plein .close {
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.65));
+  box-shadow: inset 0 0 0 1px rgba(16,14,13,.08), 0 6px 16px -10px rgba(20,17,15,.35);
+}
+
+/* ---------- 52.4 Toast : verre dans les deux thèmes ---------- */
+:root[data-theme="light"] .toast {
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,.78));
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.07), 0 18px 40px -16px rgba(20,17,15,.42);
+}
+.toast .toast-tx { min-width: 0; }
+.toast-act { min-height: 34px; }
+/* La jauge du délai d'un toast « Annuler » : elle se vide en 5 s. */
+.toast-jauge {
+  position: absolute; left: 24px; right: 24px; bottom: 5px; height: 2px; border-radius: 2px;
+  background: currentColor; opacity: .28; transform-origin: left center;
+  animation-name: toastJauge; animation-timing-function: linear; animation-fill-mode: forwards;
+}
+@keyframes toastJauge { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast-jauge { display: none; } }
+/* Une feuille ouverte occupe le bas de l'écran : le toast passe en
+   haut, il ne recouvre plus ses boutons. */
+body:has(.ov.on) .toast { bottom: auto; top: calc(var(--safe-t) + 14px); transform: translate(-50%, -16px); }
+body:has(.ov.on) .toast.on { transform: translate(-50%, 0); }
+
+/* ---------- 52.5 Recherche ---------- */
+.recherche-nb { margin-left: auto; font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.recherche-groupe { padding-right: 4px; }
+.recherche-plus { display: flex; margin: 8px auto 0; min-height: 44px; }
+.recherche .list .rowitem { min-height: 56px; }
+
+/* ---------- 52.6 Moi, Réglages, Partage : du verre neutre ----------
+   Pas de trait de couleur devant les titres de section, pas de
+   bandeau teinté : la couleur reste dans les univers. */
+body[data-univers="moi"][data-accent="neutre"] .sechead h2 { padding-left: 2px; }
+body[data-univers="moi"][data-accent="neutre"] .sechead h2::before { display: none; }
+body[data-univers="moi"][data-accent="neutre"] .sechead button { color: var(--ink-2); }
+body[data-univers="moi"][data-accent="neutre"] .banner:not(.danger):not(.warn):not(.ok),
+.banner.neutre {
+  color: var(--ink-2); border-left: 0;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] body[data-univers="moi"][data-accent="neutre"] .banner:not(.danger):not(.warn):not(.ok),
+:root[data-theme="dark"] .banner.neutre {
+  background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+.section.seule { padding-top: 16px; }
+/* La pastille de compte des Réglages, neutre comme l'avatar du haut. */
+:root[data-theme] body .list .rowitem .ic.neutre img { border-radius: inherit; }
+
+/* Partage et listes */
+.partage-vide { padding: 4px 16px 16px; }
+.partage-vide .empty { padding: 18px 4px 14px; }
+.partage-act { margin-top: 12px; }
+.partage-act .btn { min-height: 44px; }
+
+/* ---------- 52.7 Humeur rapide ---------- */
+.humeur-q { margin-top: 18px; }
+.humeur-q .lb { display: block; margin: 0 4px 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.seg.humeur-seg { display: flex; }
+.seg.humeur-seg button {
+  flex: 1 1 0; min-width: 0; height: 60px; padding: 0 2px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+}
+.seg.humeur-seg button b { font-size: 18px; font-weight: 750; line-height: 1; color: var(--ink); }
+.seg.humeur-seg button small {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: 0;
+}
+.seg.humeur-seg button.on small { color: var(--ink); }
+.humeur [data-ok] { margin-top: 24px; }
+.humeur .humeur-tout { margin-top: 6px; min-height: 44px; }
+
+/* ---------- 52.8 Premier lancement : trois écrans de verre ---------- */
+.visite { padding-top: 10px; text-align: center; }
+.visite-points { display: flex; justify-content: center; gap: 6px; margin: 2px 0 20px; }
+.visite-points i {
+  width: 6px; height: 6px; border-radius: 3px; background: var(--hairline-strong);
+  transition: width var(--d-base) var(--spring), background var(--d-base);
+}
+.visite-points i.on { width: 20px; background: var(--ink); }
+.visite-ill {
+  width: 68px; height: 68px; border-radius: 50%; margin: 0 auto 16px;
+  display: grid; place-items: center; color: var(--ink);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+:root[data-theme="dark"] .visite-ill {
+  background: linear-gradient(160deg, rgba(255,255,255,.2), rgba(255,255,255,.06));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.35), inset 0 0 0 1px rgba(255,255,255,.06), 0 14px 30px -16px rgba(0,0,0,.8);
+}
+.visite h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 8px; }
+.visite .mdesc { max-width: 330px; margin: 0 auto 22px; line-height: 1.5; }
+.visite-deja {
+  display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 18px;
+  font-size: 14px; font-weight: 700; color: var(--ink);
+}
+.visite .btn.ghost { margin-top: 6px; min-height: 44px; }
+.visite-puces { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 24px; }
+.visite-puces .chip { min-height: 44px; padding: 0 16px; font-size: 14px; }
+/* Une puce choisie : un verre plus dense et du gras, jamais une couleur. */
+.visite-puces .chip.on {
+  font-weight: 800; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--ink), 0 8px 18px -12px rgba(20,17,15,.4);
+}
+:root[data-theme="dark"] .visite-puces .chip.on {
+  background: linear-gradient(180deg, rgba(255,255,255,.32), rgba(255,255,255,.12));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.7), inset 0 0 0 1.5px rgba(255,255,255,.55);
+}
+
+/* Étape 3 : les bulles au-dessus de la barre. */
+.visite-barre {
+  position: fixed; inset: 0; z-index: 250;
+  background: rgba(10, 8, 8, .32);
+  opacity: 0; transition: opacity var(--d-base) var(--ease);
+}
+:root[data-theme="dark"] .visite-barre { background: rgba(2, 6, 9, .5); }
+.visite-barre.on { opacity: 1; }
+body:has(.visite-barre) #tabbar, body:has(.visite-barre) #topbar { z-index: 260; pointer-events: none; }
+.visite-cible { outline: 2px solid color-mix(in srgb, var(--ink) 70%, transparent); outline-offset: 3px; }
+.visite-bulle {
+  position: absolute; padding: 16px 16px 12px; border-radius: 22px; text-align: left;
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,255,255,.84));
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(16,14,13,.07), 0 22px 44px -18px rgba(20,17,15,.45);
+  animation: visiteBulle var(--d-base) var(--spring);
+  --fond-pointe: rgba(255,255,255,.88);
+}
+:root[data-theme="dark"] .visite-bulle {
+  background: linear-gradient(170deg, rgba(44,56,66,.94), rgba(18,26,33,.95));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.06), 0 24px 50px -18px rgba(0,0,0,.85);
+  --fond-pointe: rgb(20, 28, 35);
+}
+@keyframes visiteBulle { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.visite-bulle.en-haut { animation-name: visiteBulleHaut; }
+@keyframes visiteBulleHaut { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .visite-bulle { animation: none; } }
+.visite-bulle b { display: block; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.visite-bulle p { margin-top: 4px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.visite-bulle .visite-astuce { font-size: 12.5px; color: var(--muted); }
+.visite-bas { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.visite-bas .btn { min-height: 40px; }
+.visite-n { flex: 1; font-size: 12px; font-weight: 600; color: var(--muted); }
+.visite-pointe {
+  position: absolute; bottom: -6px; left: var(--pointe, 50%);
+  width: 12px; height: 12px; transform: translateX(-50%) rotate(45deg);
+  background: var(--fond-pointe); border-radius: 2px;
+}
+.visite-bulle.en-haut .visite-pointe { bottom: auto; top: -6px; }
+
+.visite .mdesc, .visite h2 { text-wrap: pretty; }
+.empty.illustre > .anime { width: max-content; }
+
+/* ============================================================
+   53. Phase 4 · Sortir
+
+   Idées, Ville, Films, Cadeaux. Grille de 4/8 px, cibles de 44 px,
+   verre neutre partout ; la couleur reste dans le contenu.
+   ============================================================ */
+
+/* ---------- 53.1 Idées : l'en-tête ---------- */
+.act-barre { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tete-act .act-barre .chip { height: 40px; flex: none; }
+.tete-act .act-barre .act-lieu { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 140px); }
+.act-lieu .act-ville { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-lieu .act-rayon { flex: none; color: var(--muted); font-weight: 600; }
+.act-lieu .act-rayon::before { content: '·'; margin: 0 6px 0 2px; }
+.act-lieu > svg:last-child { flex: none; opacity: .6; }
+.act-barre .act-plus { margin-left: auto; flex: none; width: 44px; height: 44px; }
+.section.tete-act h1 { margin-top: 16px; }
+
+/* ---------- 53.2 Idées : humeurs, budget, filtres ---------- */
+.act-label { font-size: 13px; font-weight: 700; color: var(--muted); letter-spacing: .01em; margin-bottom: 8px; }
+.act-humeurs { padding-top: 16px; }
+.act-rangee { margin: 0 -16px; padding: 2px 16px 4px; align-items: center; }
+.act-mood { height: 40px; gap: 8px; padding: 0 14px 0 6px; flex: none; }
+.act-mood .pt {
+  flex: none; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--mc) 70%, white), var(--mc));
+}
+.act-mood .pt svg { width: 14px; height: 14px; }
+.act-filtres { padding-top: 8px; }
+.act-budget { flex: none; height: 40px; align-items: stretch; }
+.act-budget button { min-width: 44px; padding: 0 10px; }
+.act-filtre { height: 40px; gap: 6px; flex: none; }
+.act-filtre svg { width: 13px; height: 13px; opacity: .7; }
+
+/* ---------- 53.3 Idées : l'action principale ---------- */
+.act-cta { padding-top: 24px; text-align: center; }
+.act-trouve { min-height: 60px; font-size: 17px; gap: 10px; }
+.act-trouve svg { width: 20px; height: 20px; }
+.act-sous { margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 8px; }
+.act-cta .btn.ghost { margin-top: 4px; }
+.act-vide { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.45; color: var(--muted); padding: 4px 2px; }
+.act-vide svg { flex: none; width: 15px; height: 15px; }
+
+/* ---------- 53.4 La pop-up de tirage ---------- */
+.act-modes { margin-bottom: 16px; }
+.act-modes button { min-height: 40px; }
+.act-cats { margin-bottom: 8px; }
+.act-glisse { padding: 4px 0 8px; }
+.act-glisse .glisseur {
+  position: relative; left: auto; right: auto; bottom: auto;
+  background: linear-gradient(135deg, #B4472C, #E8804F);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.4), inset 0 0 0 1px rgba(255,255,255,.12), 0 10px 24px -14px rgba(180,71,44,.8);
+}
+.act-page .act-glisse .glisseur { margin: 0; }
+
+/* La carte résultat : une action principale, le reste en discret. */
+.result .ract .btn.lg:not(.grow) { width: 52px; padding: 0; flex: none; justify-content: center; }
+.result .ract .btn.lg.grow { padding: 0 14px; min-width: 0; white-space: nowrap; }
+.result .act-second { display: flex; align-items: center; gap: 2px; margin: 8px -6px 0; }
+.result .act-second .btn.sm { min-height: 44px; padding: 0 6px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.result .act-second .grow { flex: 1; }
+.result .act-pouce { width: 44px; padding: 0; justify-content: center; }
+.result .act-pouce.on { color: var(--ink); background: color-mix(in srgb, var(--surface) 70%, transparent); }
+.result [data-y].fait { opacity: .85; }
+
+/* Ligne « Distance » de la feuille du lieu */
+.act-distance { margin-bottom: 12px; }
+.act-distance .rt { display: flex; align-items: center; gap: 4px; font-weight: 700; color: var(--ink); }
+
+/* La carte d'humeur dans la pop-up de tirage */
+.act-moodban { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; margin-bottom: 16px; }
+.act-moodban .pt {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--mc) 70%, white), var(--mc));
+}
+.act-moodban b { display: block; font-size: 14.5px; line-height: 1.3; }
+.act-moodban p { font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: 4px; }
+
+/* ---------- 53.5 Films ---------- */
+.bandeau-media .illu { width: 48px; height: 48px; display: grid; place-items: center; }
+.bandeau-media .illu .vis3d { width: 48px; height: 48px; }
+.media-filtres { margin-top: 8px; align-items: center; padding-bottom: 4px; }
+.media-filtres .seg { height: 40px; align-items: stretch; flex: none; }
+.media-filtres .seg button { min-width: 44px; }
+.media-plats { height: 40px; gap: 6px; flex: none; }
+.media-plats svg { width: 15px; height: 15px; }
+.media-cta { padding-top: 8px; text-align: center; }
+.media-cta .btn svg { width: 19px; height: 19px; }
+.media-platgrille { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.media-platchoix {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 52px; padding: 0 14px; border-radius: 16px; text-align: left;
+  font-size: 14px; color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--hairline), inset 0 1px 0 rgba(255,255,255,.12);
+  transition: transform var(--d-fast) var(--ease);
+}
+.media-platchoix:active { transform: scale(.97); }
+.media-platchoix .coche {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  box-shadow: inset 0 0 0 1.5px var(--hairline); color: transparent;
+}
+.media-platchoix.on { color: #fff; background: linear-gradient(135deg, var(--g1), var(--g2)); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+.media-platchoix.on .coche { color: var(--g2); background: #fff; box-shadow: none; }
+.plat.mien { box-shadow: inset 0 0 0 2px rgba(255,255,255,.75), 0 4px 12px -6px rgba(0,0,0,.5); }
+.bandeau-media .rond { width: 44px; height: 44px; }
+.saison { height: 44px; }
+.blocsaisons .lien { min-height: 44px; padding: 0 6px; }
+
+/* ---------- 53.6 Cadeaux ---------- */
+/* L'en-tête de la fiche d'un proche : sans le prénom (il est déjà
+   le titre de la barre), avec le visage, la relation et la date. */
+.kp-tete { display: flex; align-items: center; gap: 12px; padding-top: 16px; }
+.kp-avatar {
+  position: relative; flex: none; width: 64px; height: 64px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline), 0 8px 18px -12px rgba(0,0,0,.6);
+}
+.kp-avatar .vis3d.fond { position: absolute; inset: 6px; }
+.kp-tx { flex: 1; min-width: 0; }
+.kp-tx b { display: block; font-size: 17px; letter-spacing: -.01em; }
+.kp-tx small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.kp-j {
+  flex: none; height: 28px; padding: 0 10px; border-radius: 999px;
+  display: inline-grid; place-items: center; font-size: 12.5px; font-weight: 800;
+  color: var(--ink); background: color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.kp-j.proche { color: #fff; background: linear-gradient(135deg, #9C3D54, #D0667E); box-shadow: none; }
+.kart .kp-j { position: absolute; top: 10px; left: 10px; z-index: 3; height: 24px; font-size: 11.5px; }
+.kp-plus { flex: none; width: 44px; height: 44px; }
+.kp-cta { padding-top: 16px; text-align: center; }
+.kp-ligne { padding: 0; }
+.list .rowitem.kp-ligne { padding: 0 4px 0 0; gap: 0; }
+.kp-ouvre { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 13px 8px 13px 15px; text-align: left; }
+.kp-suppr { width: 44px; height: 44px; justify-content: center; border-radius: 50%; }
+.kp-prive { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.kp-prive svg { flex: none; width: 13px; height: 13px; }
+.kp-sugg { text-align: center; }
+.kp-sugg p { font-size: 13px; line-height: 1.45; margin-bottom: 12px; }
+
+/* ---------- 53.7 Ville ---------- */
+.ville-tete { display: flex; align-items: center; gap: 12px; }
+.ville-tete b { display: block; font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+.ville-tete small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.ville-lieu { flex: none; height: 40px; gap: 6px; }
+.ville-lieu svg { width: 15px; height: 15px; }
+.ville-ctx { margin-top: 12px; }
+.ville-ctx .chip { height: 40px; }
+.ville-date { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.ville-date svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
+.ville-sans { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px 18px; }
+.ville-sans > svg { width: 22px; height: 22px; color: var(--muted); }
+.ville-sans b { font-size: 16px; }
+.ville-sans p { font-size: 13px; line-height: 1.45; color: var(--muted); margin-bottom: 8px; }
+.ville-sans .btn { width: 100%; }
+button.bp-pouce { width: 44px; height: 44px; }
+/* L'affiche en verre ne répète pas le titre déjà écrit sur la carte. */
+.affiche .afficheverre > b, .affiche .afficheverre > small { display: none; }
+.media-lienplats { min-height: 44px; font-size: 13px; }
+
+/* ============================================================
+   54. Phase 4 · Manger et Forme
+
+   Codex : barre « recherche + Ma cuisine / Mon bar », tailles et
+   « J'ai bu ça » dans la fiche, substitutions, tiroir épuré.
+   Alimentation : cinq façons d'ajouter, « Comme d'habitude »,
+   caféine, badge « à estimer », repli Conseils.
+   Sport : charge d'entraînement. Progression : quatre tuiles.
+   ============================================================ */
+
+/* ---------- 54.1 Codex : la barre ---------- */
+:root #codexBar .wrap .searchrow { flex-wrap: nowrap; }
+:root #codexBar .wrap .searchrow .search { flex: 1 1 0; min-width: 0; order: 0; }
+#codexBar .search input { min-width: 0; width: 100%; }
+#codexBar .iconbtn.avecnom {
+  width: auto; height: 44px; padding: 0 16px 0 14px; border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; gap: 7px; order: 1;
+  font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap;
+}
+#codexBar .iconbtn.avecnom svg { width: 17px; height: 17px; }
+:root[data-theme="dark"] #codexBar .iconbtn.avecnom { width: auto; height: 50px; padding: 0 18px 0 16px; }
+
+/* « Revenir à l'assistant », en tête de la liste complète. */
+.tout-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; }
+.tout-tete .muted { font-size: 13px; }
+.lienretour {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px;
+  font-size: 14px; font-weight: 700; color: var(--ink);
+}
+.lienretour svg { width: 15px; height: 15px; }
+
+/* La carte « Inventer avec l'IA » ferme la page, avec de l'air. */
+.section.creer-ia { padding-top: 24px; }
+
+/* ---------- 54.2 Codex : la fiche ---------- */
+/* Tall, Grande, Venti : un contrôle segmenté de verre, neutre. */
+.sheet .seg.tailles { display: flex; width: 100%; margin: 16px 0 4px; padding: 4px; }
+.sheet .seg.tailles button {
+  flex: 1; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; font-size: 14px; font-weight: 700; line-height: 1.1;
+}
+.sheet .seg.tailles button small { font-size: 11px; font-weight: 600; color: inherit; opacity: .62; }
+
+/* « J'ai bu ça » : l'action principale de la fiche, avec ses kcal. */
+.journalfiche { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 12px; }
+.journalfiche .btn { min-height: 52px; gap: 8px; }
+.journalfiche .btn small { margin-left: auto; font-size: 13px; font-weight: 600; opacity: .72; font-variant-numeric: tabular-nums; }
+.journalfiche .btn.fait { pointer-events: none; }
+.journalfiche .parts { display: flex; align-items: center; gap: 8px; }
+.journalfiche .parts button {
+  min-width: 44px; height: 44px; padding: 0 12px; border-radius: var(--r-pill);
+  background: var(--glass, var(--surface)); box-shadow: var(--glass-rim, var(--sh-inset));
+  font-size: 15px; font-weight: 700; color: var(--ink-2);
+}
+.journalfiche .parts button.on { background: var(--glass-strong, var(--surface-3)); color: var(--ink); box-shadow: var(--glass-rim, var(--sh-inset)), inset 0 0 0 1.5px var(--hairline-strong); }
+.journalfiche .parts span { font-size: 13px; color: var(--muted); margin-left: 2px; }
+
+/* Il te manque… → remplace par */
+.warn.manque { display: flex; flex-direction: column; gap: 8px; }
+.substituts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.substituts li { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; line-height: 1.4; }
+.substituts li b { font-weight: 700; }
+.substituts .par { display: flex; align-items: flex-start; gap: 5px; color: var(--ink-2); }
+.substituts .par svg { width: 12px; height: 12px; flex: none; margin-top: 4px; opacity: .7; }
+.substituts .par em {
+  font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: var(--r-pill);
+  background: var(--ok-soft); color: var(--ok); margin-left: 4px; white-space: nowrap; align-self: center;
+}
+
+/* ---------- 54.3 Codex : le tiroir épuré ---------- */
+.drawer .dline {
+  width: 100%; min-height: 48px; text-align: left; font: inherit; color: var(--ink);
+  background: none; border-radius: 0;
+}
+.drawer .dline .dbox { flex: none; }
+.drawer .dbest {
+  width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; color: var(--ink);
+  padding: 12px 14px; margin-bottom: 12px; border-radius: var(--r-md);
+  background: var(--glass, var(--surface)); box-shadow: var(--glass-rim, var(--sh-inset)), var(--sh-1);
+}
+.drawer .dbest .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.drawer .dbest small { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.drawer .dbest b { font-size: 16px; font-weight: 750; }
+.drawer .dbest span span, .drawer .dbest .tx > span { font-size: 12.5px; color: var(--ink-2); }
+.drawer .dbest .dplus {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--glass-strong, var(--surface-2)); box-shadow: var(--glass-rim, var(--sh-inset));
+}
+.drawer .dbest .dplus svg { width: 16px; height: 16px; }
+.drawer .dact button { min-height: 44px; }
+.drawer .dcourses {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; margin-top: 4px;
+  background: var(--glass, var(--surface-2)); color: var(--ink); box-shadow: var(--glass-rim, var(--sh-inset));
+}
+.drawer .dcourses i {
+  font-style: normal; font-size: 12px; font-weight: 800; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: var(--r-pill); display: inline-grid; place-items: center; background: var(--surface-3); color: var(--ink);
+}
+
+/* ---------- 54.4 Alimentation ---------- */
+/* La piste de l'anneau se voit aussi en clair. */
+.anneau-jour .ajpiste { stroke: rgba(20, 17, 15, .08); }
+:root[data-theme="dark"] .anneau-jour .ajpiste { stroke: rgba(255, 255, 255, .1); }
+
+/* Cinq façons d'ajouter, toutes visibles sur un téléphone. */
+.carres.cinq { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; overflow: visible; margin: 12px 0 0; padding: 2px 0 6px; }
+.carres.cinq .carre { flex: none; min-width: 0; height: 76px; border-radius: 20px; gap: 6px; padding: 0; font-size: 11px; font-weight: 650; letter-spacing: -.02em; }
+.carres.cinq .carre span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Comme d'habitude : un toucher, une ligne ajoutée. */
+.habitude { margin-top: 14px; }
+.habitude .eyebrow { display: block; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+.habchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.habchip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px; max-width: 100%; padding: 0 14px 0 12px;
+  border-radius: var(--r-pill); font-size: 14px; font-weight: 650; color: var(--ink);
+  background: var(--glass, var(--surface));
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px)); backdrop-filter: var(--glass-blur, blur(20px));
+  box-shadow: var(--glass-rim, var(--sh-inset)), var(--sh-1);
+  transition: transform var(--d-fast) var(--spring);
+}
+.habchip:active { transform: scale(.95); }
+.habchip svg { width: 14px; height: 14px; flex: none; opacity: .75; }
+.habchip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.habchip i { font-style: normal; font-size: 12px; color: var(--muted); font-weight: 600; }
+
+/* Une ligne sans calories connues : jamais « 0 kcal ». */
+.badge-estimer {
+  flex: none; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: var(--r-pill);
+  color: var(--warn); background: var(--warn-soft); white-space: nowrap;
+}
+:root[data-theme="dark"] .badge-estimer { color: #F2C27A; background: rgba(242, 194, 122, .14); }
+.rt i.env, .rowitem i.env { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); margin-right: 3px; }
+.warn.estimer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.warn.estimer .btn { margin-left: auto; }
+
+/* La caféine du jour : une ligne, une barre, un repère doux. */
+.panel.cafeine { margin-top: 12px; }
+.cafeine .cafti { display: flex; align-items: center; gap: 7px; }
+.cafeine .bar-track { margin-top: 8px; }
+.cafeine .bar-fill { background: linear-gradient(90deg, #C89B6D, #8A5A36); }
+.cafeine .cafnote { margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.cafeine .cafnote.doux { color: var(--ink-2); }
+
+/* Conseils : « Quoi manger ? » et « Analyser » repliés. */
+.repli.conseils { margin-top: 12px; }
+.repli.conseils summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; cursor: pointer; list-style: none; }
+.repli.conseils summary::-webkit-details-marker { display: none; }
+.repli.conseils .tx { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.repli.conseils .tx b { font-size: 15px; font-weight: 720; }
+.repli.conseils .tx small { font-size: 12.5px; color: var(--muted); }
+.repli.conseils .rcorps { padding: 0 14px 14px; }
+.repli.conseils .rcorps > .section { padding-top: 14px; }
+.ia-boutons .btn { min-height: 48px; }
+
+/* Sur ordinateur, les actions d'une ligne restent à droite. */
+@media (pointer: fine) {
+  .glissable .actions { order: 2; }
+}
+
+/* ---------- 54.5 Mon sport : charge d'entraînement ---------- */
+.panel.charge { display: flex; flex-direction: column; gap: 6px; }
+.panel.charge > .row-between b { font-size: 15px; font-weight: 720; }
+.charge .chpct { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
+.charge .chsous { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.charge .chjauge { position: relative; height: 10px; margin: 10px 0 2px; border-radius: var(--r-pill); background: var(--surface-3); }
+:root[data-theme="dark"] .charge .chjauge { background: rgba(255, 255, 255, .08); }
+.charge .chjauge .zone { position: absolute; top: 0; bottom: 0; left: 40%; width: 25%; border-radius: var(--r-pill); background: rgba(63, 175, 138, .35); }
+.charge .chjauge b {
+  position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%;
+  background: var(--ink); box-shadow: 0 0 0 3px var(--bg), 0 2px 6px rgba(0, 0, 0, .3);
+}
+.charge[data-zone="haute"] .chjauge b, .charge[data-zone="monte"] .chjauge b { background: var(--warn); }
+.charge .chreperes { position: relative; height: 14px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.charge .chreperes span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.charge .chconseil { font-size: 13.5px; line-height: 1.45; color: var(--ink-2); margin-top: 4px; }
+.charge .chpied { font-size: 11px; color: var(--muted); }
+.panel.charge.vide b { font-size: 15px; font-weight: 720; }
+.panel.charge.vide small { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+
+/* ---------- 54.6 Progression ---------- */
+.stats.quatre { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stats.quatre .stat { padding: 11px 10px; min-width: 0; }
+.stats.quatre .stat .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats.quatre .stat .v { font-size: 20px; }
+.panel.ligne-histo {
+  display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; color: var(--ink);
+  padding: 12px 14px; border-radius: 22px; transition: transform var(--d-fast) var(--spring);
+}
+.panel.ligne-histo:active { transform: scale(.985); }
+.ligne-histo .auj-ic { width: 40px; height: 40px; border-radius: 13px; }
+.ligne-histo .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ligne-histo .tx b { font-size: 15px; font-weight: 720; }
+.ligne-histo .tx small { font-size: 12.5px; color: var(--muted); }
+
+/* Repères d'une recette : la grille suit le nombre de cases. */
+.nums.n1 { grid-template-columns: 1fr; }
+.nums.n2 { grid-template-columns: repeat(2, 1fr); }
+.nums.n3 { grid-template-columns: repeat(3, 1fr); }
+.sport-vide { margin: 12px 4px 0; font-size: 13px; line-height: 1.45; color: var(--muted); text-align: center; }
+
+/* Les kcal d'une ligne du journal se lisent (--faint passait
+   sous 2,5:1 en clair). */
+.repas-jour .list .rowitem .rt { color: var(--ink-2); font-weight: 600; }
+.repas-jour .list .rowitem .rt.badge-estimer { color: #8A5A00; font-weight: 700; }
+:root[data-theme="dark"] .repas-jour .list .rowitem .rt.badge-estimer { color: #F2C27A; }
+
+/* ============================================================
+   55. Phase 4 · Style
+
+   Tenues, Penderie : pièces découpées, laverie, fiche d'un vêtement.
+   ============================================================ */
+
+/* ---------- 55.1 La pièce découpée dans une image de la banque ----------
+   La case garde le comportement d'une image détourée (contenue,
+   centrée, ombre portée) ; l'intérieur a les proportions de la pièce
+   et ne laisse voir qu'elle. */
+.vis3d.vcrop { container-type: size; position: relative; filter: drop-shadow(0 10px 18px rgba(0,0,0,.28)); }
+.vcrop-in {
+  position: relative; display: block; overflow: hidden;
+  aspect-ratio: var(--ar, 1);
+  width: min(100cqw, calc(100cqh * var(--ar, 1)));
+}
+.vcrop-in > img { display: block; background: none; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+
+/* Les mini-cartes de la mosaïque : le visuel occupe la place au-dessus
+   du nom, sans jamais passer dessous. */
+.mini .mvis { position: relative; }
+:root .mini .mvis > .vis3d { position: absolute; inset: 4px 2px 0; width: auto; height: auto; }
+.mini small { position: relative; z-index: 1; }
+.tj-vis .mini small, .tcarte .mini small {
+  max-width: calc(100% - 8px); padding: 2px 8px; border-radius: 999px;
+  background: rgba(10, 12, 18, .34); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+
+/* Le pourquoi tient en trois lignes : la journée, puis deux raisons. */
+.tj-pq { -webkit-line-clamp: 3; }
+
+/* Mes tenues : les moods en une rangée. */
+.kcarrousel.tv2-moods { margin-top: 2px; }
+.kcarrousel.tv2-moods > .kart { aspect-ratio: 4 / 5; }
+
+/* La penderie complète en trois colonnes : le nom sur deux lignes
+   plutôt que trois lettres et des points. */
+.kgrille.trois .kart { padding: 10px; }
+.kgrille.trois .kart .tx b {
+  font-size: 13px; line-height: 1.2; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.kgrille.trois .kart .tx small { font-size: 11px; }
+
+/* ---------- 55.2 La laverie ---------- */
+.lv-pastille {
+  position: absolute; z-index: 4; top: 9px; right: 9px;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .02em; color: #fff;
+  background: rgba(14, 16, 22, .55); -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.1);
+  pointer-events: none;
+}
+.kart.sale .vis, .pcarte.sale .pvis, .tcarte .mini.sale .mvis, .pc.sale .ph > :not(.lv-pastille) { opacity: .55; filter: saturate(.4); }
+.pcarte { position: relative; }
+.pc .ph { position: relative; }
+.pc .ph .vis3d { width: 86%; height: 86%; }
+.pc .lv-pastille { top: 5px; right: 5px; left: 5px; padding: 2px 0; font-size: 9.5px; text-align: center; }
+
+.panel.lv-ligne {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 14px; padding: 6px 8px 6px 6px; border-radius: 22px;
+}
+.lv-ouvrir {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 12px;
+  padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.lv-ouvrir:active { opacity: .75; }
+.lv-ic {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.lv-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lv-tx b { font-size: 14.5px; font-weight: 720; }
+.lv-tx small { font-size: 12.5px; color: var(--muted); }
+.lv-chev { flex: none; display: grid; color: var(--faint); }
+.lv-ligne > .btn { flex: none; min-height: 40px; }
+
+.lv-feuille .list { margin-bottom: 14px; }
+.lv-feuille .rowitem { gap: 12px; min-height: 60px; }
+.lv-mini {
+  flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface-3) 60%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.lv-mini .vis3d { width: 38px; height: 38px; }
+.lv-nom { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lv-nom b { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-nom small { font-size: 12.5px; color: var(--muted); }
+.lv-feuille .rowitem > .btn { flex: none; min-height: 40px; }
+.lv-pas { flex: none; display: flex; align-items: center; gap: 6px; }
+.lv-pas .btn { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+.lv-pas b { min-width: 24px; text-align: center; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.lv-vide, .lv-aide { font-size: 13px; line-height: 1.45; margin: 0 0 16px; }
+.lv-aide { margin: -4px 0 0; font-size: 12.5px; }
+.lv-feuille > .btn.block { margin-bottom: 20px; }
+
+/* ---------- 55.3 La fiche d'un vêtement ---------- */
+.vv-tete {
+  position: relative; height: 220px; display: grid; place-items: center;
+  margin: 0 0 4px; border-radius: 30px 30px 0 0;
+  background: radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, var(--surface-3) 80%, transparent), transparent 75%);
+}
+.vv-vis { display: block; width: 170px; height: 170px; }
+.vv-vis .vis3d { width: 100%; height: 100%; }
+.vv-sans {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+}
+.vv-fiche .vv-note { font-size: 12.5px; color: var(--muted); margin: 8px 2px 0; line-height: 1.4; }
+.repli.vv-details { margin-top: 20px; }
+.repli.vv-details > summary .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.repli.vv-details .rcorps > .ftitre:first-child { margin-top: 4px; }
+.repli.vv-details .field:last-child { margin-bottom: 0; }
+
+/* ---------- 55.4 Idées de tenues : les pièces avec leur visuel ---------- */
+.tv2-pieces i { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; max-width: 100%; }
+.tv2-pv {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.tv2-pv .vis3d { width: 24px; height: 24px; filter: none; }
+.tv2-pv .vis3d > img { filter: none; }
+.tv2-pv.photo img { width: 100%; height: 100%; object-fit: cover; }
+.tv2-info .btn + .btn { margin-top: 0; }
+
+/* ---------- 55.5 La tenue de la météo (état vide) ---------- */
+.tenuebase .pv .vis3d { width: 100%; height: 100%; }
+
+/* ---------- 55.6 Thème sombre : le verre des nouveaux éléments ---------- */
+:root[data-theme="dark"] .lv-ic, :root[data-theme="dark"] .lv-mini {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+:root[data-theme="dark"] .vv-tete {
+  background: radial-gradient(90% 80% at 50% 30%, rgba(255,255,255,.12), rgba(255,255,255,0) 72%);
+}
+:root[data-theme="dark"] .tv2-pv { background: rgba(255,255,255,.1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lv-ic, :root:not([data-theme="light"]) .lv-mini {
+    background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+}
+
+/* La couleur d'une pièce sans photo, en pastille : deux pièces qui
+   partagent un visuel de banque se distinguent d'un coup d'œil. */
+.pc-coul {
+  position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 1px 4px rgba(0,0,0,.35);
+}
+
+/* La penderie vide : une phrase qui dit quoi faire. */
+.tv2-intro { font-size: 13.5px; line-height: 1.45; margin: -4px 0 14px; }
+
+/* Dans les cartes de pièces, la pièce reste au-dessus de son nom. */
+:root .kart .vis .vis3d.vcrop.fond { inset: 8% 10% 32%; }
+.kgrille.trois .kart .vis .vis3d.fond { inset: 8% 10% 40%; }
+
+/* ============================================================
+   56. Assemblage 13.0.0
+
+   Réglages > IA : une ligne d'état en surface, le reste replié
+   dans « Avancé ». Le verre du repli porte la liste, sans second
+   cadre à l'intérieur.
+   ============================================================ */
+.rowitem.ia-etat { cursor: default; }
+.ia-point {
+  flex: none; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%;
+  background: var(--faint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--faint) 22%, transparent);
+}
+.ia-point.on { background: #2E9E5B; box-shadow: 0 0 0 3px rgba(46, 158, 91, .2); }
+.repli.avance { margin-top: 12px; }
+.repli.avance .rcorps { padding: 0 6px 6px; }
+:root[data-theme] .repli.avance .rcorps .list { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; margin: 0; }
+/* Une ligne sans objet (rien à effacer) se lit comme inactive. */
+.list .rowitem[disabled] { opacity: .5; pointer-events: none; }

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Imagerie
+   EVER : Imagerie
 
    Le principe : chaque chose que l'application nomme finit par
    avoir sa photo. Une recette, un ingrédient, un cocktail, une

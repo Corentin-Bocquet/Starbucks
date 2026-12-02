@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Retour sonore et haptique
+   EVER : Retour sonore et haptique
 
    Repris de WALLET, où le principe est juste : sur iOS, un <audio>
    par clic sature et introduit un retard audible. On décode chaque
@@ -35,7 +35,7 @@
   const pending = new Map();
 
   const prefs = () => ({
-    sound: Store.get('sound', true),
+    sound: Store.get('sound', false),
     haptics: Store.get('haptics', true)
   });
 

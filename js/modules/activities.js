@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Activités : « Qu'est-ce qu'on fait ? »
+   EVER · Activités : « Qu'est-ce qu'on fait ? »
 
    Deux étages :
      1. la roulette choisit un TYPE d'activité (bar, karting, musée)
@@ -20,11 +20,78 @@
 
   let root = null, ctx = null, roul = null, events = [], eventsLoading = false;
 
+  /* Une seule source de verite pour le lieu : Ctx.place(). La ville
+     des activites (prefs.city) en est toujours derivee, jamais
+     stockee a part : le guide, les bons plans et la position
+     peuvent changer de ville, la pastille suit. */
   const prefs = () => Object.assign({
-    city: 'le-touquet', category: 'all', favOnly: false, avoidRecent: true,
+    category: 'all', favOnly: false, avoidRecent: true,
     source: 'all', events: false, mood: null
-  }, Store.get('actPrefs', {}));
-  const setPrefs = (p) => Store.set('actPrefs', Object.assign(prefs(), p));
+  }, Store.get('actPrefs', {}), { city: villeCourante() });
+  const setPrefs = (p) => {
+    const next = Object.assign(prefs(), p);
+    delete next.city;
+    Store.set('actPrefs', next);
+  };
+
+  /* Les villes connues de l'app, avec leurs coordonnees : choisir
+     « Le Touquet » dans la liste marche aussi hors ligne. */
+  const VILLES_CONNUES = {
+    'le-touquet': { name: 'Le Touquet', lat: 50.5167, lon: 1.5833, country: 'France', admin: 'Hauts-de-France' },
+    'meribel':    { name: 'Méribel', lat: 45.3967, lon: 6.5656, country: 'France', admin: 'Auvergne-Rhône-Alpes' }
+  };
+  /* « Le Touquet-Paris-Plage » (nom officiel renvoye par la
+     recherche) doit retrouver les activites de « le-touquet ». */
+  function citySlug(name) {
+    const s = slug(name);
+    if (!s) return '';
+    const ids = Object.keys(VILLES_CONNUES);
+    Store.all('activities').forEach((a) => { if (a.city && ids.indexOf(a.city) < 0) ids.push(a.city); });
+    return ids.find((id) => s === id || s.indexOf(id + '-') === 0) || s;
+  }
+  function villeCourante() {
+    const pl = global.Ctx ? Ctx.place() : null;
+    return citySlug(pl && pl.name) || 'le-touquet';
+  }
+  /* Le nom a afficher : le nom court d'une ville connue (« Le
+     Touquet » plutot que « Le Touquet-Paris-Plage »), sinon le nom
+     du lieu tel quel, avec ses accents. */
+  function nomLieu() {
+    const id = prefs().city;
+    if (VILLES_CONNUES[id]) return VILLES_CONNUES[id].name;
+    const pl = global.Ctx ? Ctx.place() : null;
+    return (pl && pl.name) || cityName(id);
+  }
+
+  /* Migration, une seule fois : avant le lieu unique, la ville de
+     Sortir etait rangee dans actPrefs.city (par exemple 'meribel').
+     Ce choix explicite devient le lieu, sinon l'utilisateur
+     retomberait sur Le Touquet sans rien comprendre. On efface la
+     vieille cle seulement une fois le lieu pose : une ville inconnue
+     hors ligne reessaie au prochain passage. */
+  let migrationEnCours = false;
+  function migrerVilleAncienne() {
+    if (!global.Ctx || migrationEnCours) return;
+    const brut = Store.get('actPrefs', {}) || {};
+    const ancienne = brut.city;
+    if (!ancienne || typeof ancienne !== 'string') return;
+    const oublier = () => {
+      const cur = Object.assign({}, Store.get('actPrefs', {}) || {});
+      delete cur.city;
+      Store.set('actPrefs', cur);
+    };
+    if (ancienne === villeCourante()) { oublier(); return; }
+    const connue = VILLES_CONNUES[ancienne];
+    if (connue) { Ctx.setPlace(Object.assign({}, connue)); oublier(); return; }
+    migrationEnCours = true;
+    Ctx.searchCity(cityName(ancienne)).then((trouve) => {
+      migrationEnCours = false;
+      if (!trouve || !trouve[0]) return;
+      Ctx.setPlace(trouve[0]);
+      oublier();
+      if (root && root.isConnected) render();
+    }).catch(() => { migrationEnCours = false; });
+  }
 
   const cities = () => {
     const set = new Map();
@@ -43,7 +110,7 @@
     return (kind === 'de' ? 'de ' : 'à ') + n;
   }
 
-  const slug = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 
   /* ============================================================
      Autour de toi : une base d'idées pour n'importe quelle ville
@@ -130,7 +197,7 @@
   }
 
   /* Le rayon se règle d'un geste : un curseur dans une pop-up. */
-  function ouvrirRayon() {
+  function ouvrirRayon(apres) {
     let v = rayon();
     UI.openSheet(
       teteSheet('Distance', 'Jusqu\'où tu veux bien aller ?', ['#2F6B5A', '#58A68C'], 'lieu') +
@@ -156,8 +223,10 @@
           Store.set('rayonKm', v);
           UI.closeSheet();
           locales = [];
-          chargerLocales(false);
-          render();
+          /* Ouverte depuis une autre page (Ville, Aujourd'hui) : Idées
+             n'est pas affichée, elle se mettra à jour à son retour. */
+          if (root && root.isConnected) { chargerLocales(false); render(); }
+          if (typeof apres === 'function') apres();
         };
       } });
   }
@@ -179,10 +248,12 @@
 
     /* Une humeur choisie prend le dessus sur tout le reste : elle ne
        filtre pas la liste habituelle, elle la remplace. C'est ce qui
-       permet d'appliquer la règle sociale sans exception — voir
-       js/engines/mood.js. */
-    if (p.mood && global.Mood && Mood.etat(p.mood)) {
-      let list = Mood.sourcesFor(p.mood, {
+       permet d'appliquer la règle sociale sans exception (voir
+       js/engines/mood.js). L'humeur n'est jamais gardée en mémoire :
+       elle n'existe que le temps de la pop-up de la roue, qui la
+       passe ici en paramètre. */
+    if (opts.mood && global.Mood && Mood.etat(opts.mood)) {
+      let list = Mood.sourcesFor(opts.mood, {
         city: p.city, ctx: ctx,
         temps: (global.Cal ? Cal.timeAvailable() : 0) || null
       });
@@ -221,9 +292,14 @@
      ============================================================ */
   function mount(el) {
     root = el;
+    migrerVilleAncienne();
     /* L'humeur ne survit pas a la sortie de l'onglet : on arrive
-       toujours sur une page neutre, sans sentiment pre-coche. */
-    setPrefs({ mood: null });
+       toujours sur une page neutre, sans sentiment pre-coche. Seule
+       exception : un autre ecran (Stats, « Voir du monde ») peut en
+       demander une explicitement ; on ouvre alors la roue avec, une
+       seule fois, sans la garder. */
+    const demande = prefs().mood;
+    if (demande) setPrefs({ mood: null });
     ctx = {
       place: Ctx.place(), weather: null,
       season: UI.day.season(), slot: UI.day.slot(),
@@ -232,6 +308,7 @@
     };
     events = [];
     render();
+    if (demande && global.Mood && Mood.etat(demande)) setTimeout(() => ouvrirTirage({ mode: 'roue', mood: demande }), 0);
     Ctx.snapshot().then((full) => {
       if (!root.isConnected) return;
       ctx = full;
@@ -242,8 +319,15 @@
     if (global.Cal && Cal.googleReady()) Cal.refreshGoogleDay();
   }
 
-  async function loadEvents() {
-    if (eventsLoading || !ctx) return;
+  /* Renvoie toujours une promesse : la feuille des réglages s'en
+     sert pour se mettre à jour quand la recherche se termine. */
+  let eventsPromesse = Promise.resolve();
+  function loadEvents() {
+    if (eventsLoading || !ctx) return eventsPromesse;
+    eventsPromesse = chargerEvents();
+    return eventsPromesse;
+  }
+  async function chargerEvents() {
     eventsLoading = true;
     render();
     try { events = await Events.fetchFor(ctx, 10); }
@@ -255,93 +339,128 @@
   /* ============================================================
      La page
 
-     Regle unique : rien ne s'empile sur l'accueil. Un bandeau, un
-     budget, six boutons. Tout le reste (l'humeur, la roue, les
-     idees, l'ajout, l'historique, les reglages) vit dans une
-     pop-up qu'on ouvre et qu'on referme.
+     Une seule action principale : « Trouve-moi une idée ». Au-dessus,
+     ce qui règle le tirage d'un toucher (le lieu et la distance, ton
+     humeur, le budget, les filtres actifs, chacun retirable). En
+     dessous, ce que tu as fait ou tiré récemment. Le reste (ajouter,
+     mes adresses, l'historique, les réglages du tirage) est rangé
+     dans le menu ⋯.
 
-     Avant, cette page affichait dix blocs a la suite et il fallait
-     defiler pour trouver le bouton qu'on cherchait.
+     Avant : trois grandes cartes à faire défiler, six bulles
+     d'humeur, deux boutons et un lien vers le guide (déjà présent
+     dans le segment Ville). Tout avait le même poids.
      ============================================================ */
   function render() {
-    root.innerHTML = '<div class="wrap">' +
-      headerBlock(pool().length) +
-      barreBudget() +
-      grilleActions() +
+    if (!root) return;
+    const n = pool().length;
+    root.innerHTML = '<div class="wrap act-page">' +
+      headerBlock() +
+      humeursBlock() +
+      filtresBlock() +
+      lanceurBlock(n) +
       agendaBlock() +
+      recentsBlock() +
       '</div>';
     bind();
     if (global.Stock) Stock.peupler(root);
   }
 
-  /* Le budget, tout en haut : le mot a gauche, les quatre choix a
-     droite. C'est le reglage qu'on change le plus souvent. */
-  function barreBudget() {
-    const b = (ctx && ctx.budget) || 2;
-    return '<div class="section" style="padding-top:12px">' +
-      '<div class="seg full" role="group" aria-label="Budget">' + [1, 2, 3, 4].map((n) =>
-        '<button data-budget="' + n + '" class="' + (b === n ? 'on' : '') + '">' + '€'.repeat(n) + '</button>').join('') +
-      '</div></div>';
-  }
+  /* Les trois points du menu ⋯ : l'icône commune si elle existe,
+     sinon un tracé au même trait que les autres icônes. */
+  const DOTS = (global.Icon && Icon.has && Icon.has('more')) ? Icon('more', 20)
+    : '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">' +
+      '<circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
 
-  /* ============================================================
-     L'accueil : un carrousel de lanceurs, puis les humeurs
-
-     Trois grandes cartes qu'on fait défiler du pouce. Sur chacune,
-     un curseur en verre : on le fait glisser vers la droite et ça
-     part. Un simple toucher marche aussi, pour ceux qui ne
-     glissent pas. Sous le carrousel, les six humeurs en bulles :
-     une touche, et la roue s'ouvre déjà filtrée.
-
-     Avant : six tuiles grises de même poids, sans rien pour dire
-     par où commencer.
-     ============================================================ */
-  const LANCEURS = [
-    { act: 'roue',     nom: 'Tourner la roue', sub: 'Tu filtres, tu lances, la roue choisit',   ic: 'de',          t: ['#E0784A', '#5A2412'] },
-    { act: 'three',    nom: 'Trois idées',     sub: 'Trois propositions, tu gardes la tienne', ic: 'trois-idees', t: ['#E8B04A', '#6A4210'] },
-    { act: 'surprise', nom: 'Surprends-moi',   sub: 'Zéro réglage : une seule idée, tout de suite', ic: 'surprise', t: ['#3FA887', '#0E3F33'] }
-  ];
-
-  /* Les humeurs, en mots courts : une bulle ne tient pas une phrase. */
+  /* Les humeurs, en mots courts : une puce ne tient pas une phrase. */
   const COURT = { aplat: 'Sans énergie', invisible: 'Besoin de réussir', seul: 'Voir du monde',
     avif: 'Stressé', mou: 'Pas confiant', tendresse: 'Moment calme' };
 
-  function grilleActions() {
-    const p = prefs();
-    const carte = (d) =>
-      '<div class="lanceur" style="--l1:' + d.t[0] + ';--l2:' + d.t[1] + '">' +
-        (global.Ic ? '<span class="lic">' + Ic.balise(d.ic) + '</span>' : '') +
-        '<span class="fonte"></span>' +
-        '<div class="ltx"><b>' + UI.esc(d.nom) + '</b><small>' + UI.esc(d.sub) + '</small></div>' +
-        '<div class="glisseur" data-glisse="' + d.act + '">' +
-          '<span class="glisse-tx">Glisse pour lancer</span>' +
-          '<button class="bouton" aria-label="' + UI.attr(d.nom) + '">' + Icon('next', 20) + '</button>' +
-        '</div>' +
-      '</div>';
-    const bulle = (e) => {
+  /* Une rangée qui défile : une touche ouvre le tirage déjà réglé sur
+     cette humeur, sans rien retenir à la fermeture. */
+  function humeursBlock() {
+    const puce = (e) => {
       const mol = MOODS.MOLECULES[e.molecule] || {};
-      return '<button class="bulle' + (p.mood === e.id ? ' on' : '') + '" data-mood="' + e.id + '" style="--mc:' + UI.attr(mol.teinte || '#6FB2E8') + '">' +
-        '<span class="pt">' + Icon(e.icon, 14) + '</span><span class="bt">' + UI.esc(COURT[e.id] || e.nom) + '</span></button>';
+      return '<button class="chip act-mood" data-mood="' + e.id + '" style="--mc:' + UI.attr(mol.teinte || '#6FB2E8') + '">' +
+        '<span class="pt">' + Icon(e.icon, 13) + '</span>' + UI.esc(COURT[e.id] || e.nom) + '</button>';
     };
-    return '<div class="section" style="padding-top:8px">' +
-      '<div class="lanceurs">' + LANCEURS.map(carte).join('') + '</div>' +
+    return '<div class="section act-humeurs">' +
+      '<h2 class="act-label">Comment tu te sens ?</h2>' +
+      '<div class="chips act-rangee">' + MOODS.ETATS.map(puce).join('') + '</div></div>';
+  }
+
+  /* Le budget en puce compacte, puis les filtres actifs, chacun avec
+     sa croix. Un filtre réglé dans « Réglages du tirage » se voit
+     donc toujours, et se retire sans y retourner. */
+  function filtresActifs() {
+    const p = prefs();
+    const l = [];
+    if (p.category && p.category !== 'all') l.push({ k: 'category', nom: p.category });
+    if (p.favOnly) l.push({ k: 'favOnly', nom: 'Mes favoris' });
+    if (p.events) l.push({ k: 'events', nom: 'Événements' });
+    if (p.source === 'mine') l.push({ k: 'source', nom: 'Mes idées' });
+    if (!p.avoidRecent) l.push({ k: 'avoidRecent', nom: 'Déjà proposé inclus' });
+    return l;
+  }
+  function filtresBlock() {
+    const b = budget();
+    return '<div class="section act-filtres"><div class="chips act-rangee">' +
+      '<div class="seg compact act-budget" role="group" aria-label="Budget">' + [1, 2, 3, 4].map((n) =>
+        '<button data-budget="' + n + '" class="' + (b === n ? 'on' : '') + '" aria-label="Budget ' + n + ' sur 4"' +
+        (b === n ? ' aria-pressed="true"' : '') + '>' + '€'.repeat(n) + '</button>').join('') +
       '</div>' +
-      '<div class="section" style="padding-top:8px">' +
-      '<div class="secbar"><h2>Comment tu te sens ?</h2>' +
-        '<button class="rondgris" data-act="reglages" aria-label="Réglages">' + Icon('settings', 18) + '</button></div>' +
-      '<div class="bulles">' + MOODS.ETATS.map(bulle).join('') + '</div>' +
-      '<div class="raccourcis">' +
-        '<button class="btn" data-act="add">' + Icon('plus', 16) + 'Ajouter</button>' +
-        '<button class="btn" data-act="history">' + Icon('clock', 16) + 'Historique</button>' +
-        '<button class="btn" data-act="guide">' + Icon('map', 16) + 'Le guide</button>' +
+      filtresActifs().map((f) =>
+        '<button class="chip act-filtre" data-retire="' + f.k + '" aria-label="Retirer le filtre ' + UI.attr(f.nom) + '">' +
+          UI.esc(f.nom) + Icon('close', 13) + '</button>').join('') +
       '</div></div>';
+  }
+
+  function lanceurBlock(n) {
+    const charge = localesEtat === 'load';
+    const sous = charge ? '<span class="minispin"></span>Je regarde ce qu\'il y a autour de toi…'
+      : (n ? 'Parmi ' + n + ' idée' + (n > 1 ? 's' : '') + ' ' + UI.esc(prep(nomLieu())) + ', selon l\'heure et la météo'
+        : (filtresActifs().length ? 'Aucune idée avec ces filtres : retires-en un.' : 'Aucune idée ici pour l\'instant.'));
+    return '<div class="section act-cta">' +
+      '<button class="btn primary block lg act-trouve" data-act="tirage">' + Icon('dice', 20) + 'Trouve-moi une idée</button>' +
+      '<p class="act-sous">' + sous + '</p>' +
+      (!n && !charge ? '<button class="btn ghost block" data-act="add">' + Icon('plus', 16) + 'Ajouter une idée à moi</button>' : '') +
+      '</div>';
+  }
+
+  /* Ce qui vient de se passer : les trois dernières lignes de
+     l'historique. Une sortie faite (« On y va ») se distingue d'un
+     simple tirage. */
+  function recentsBlock() {
+    const h = lignesHistorique().slice(0, 3);
+    if (!h.length) {
+      return '<div class="section"><p class="act-vide">' + Icon('clock', 15) +
+        '<span>Tes sorties et tes tirages s\'afficheront ici.</span></p></div>';
+    }
+    return '<div class="section"><div class="sechead"><h2 style="font-size:16px">Récemment</h2>' +
+      '<button data-act="history">Tout voir</button></div>' +
+      '<div class="list">' + h.map((x) => {
+        const pl = x.payload || {};
+        const fait = estFait(x);
+        const titre = (x.kind === 'tirage' && pl.venue) || pl.venue || pl.label || 'Idée';
+        const sous = (fait ? 'Fait' : 'Proposé') + ' · ' + UI.fmt.dateShort(x.at) +
+          (pl.venue && pl.label && pl.venue !== pl.label ? ' · ' + pl.label : '');
+        return '<button class="rowitem" data-act="history">' +
+          '<span class="ic">' + Icon(fait ? 'check' : 'dice', 17) + '</span>' +
+          '<span class="tx"><b>' + UI.esc(titre) + '</b><small>' + UI.esc(sous) + '</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>';
+      }).join('') + '</div></div>';
   }
 
   /* Le curseur à glisser. Au-delà de 70 % de la course, ça lance ;
      en deçà, il revient. Le bouton reste un vrai bouton : au
      clavier ou d'un simple toucher, il lance aussi. */
-  function brancherGlisseurs() {
-    root.querySelectorAll('[data-glisse]').forEach((g) => {
+  function glisseurHtml(nom, texte) {
+    return '<div class="act-glisse"><div class="glisseur" data-glisse="' + nom + '">' +
+      '<span class="glisse-tx">' + UI.esc(texte) + '</span>' +
+      '<button class="bouton" aria-label="' + UI.attr(texte) + '">' + Icon('next', 20) + '</button>' +
+      '</div></div>';
+  }
+  function brancherGlisseurs(scope, lancer) {
+    scope.querySelectorAll('[data-glisse]').forEach((g) => {
       const btn = g.querySelector('.bouton');
       let x0 = null, dx = 0, max = 0, glisse = false;
       const poser = (v, anim) => {
@@ -369,7 +488,7 @@
           poser(max, true);
           UI.haptic('success');
           btn.dataset.lance = '1';
-          setTimeout(() => { poser(0, true); acts[g.dataset.glisse](); }, 220);
+          setTimeout(() => { poser(0, true); lancer(g.dataset.glisse); }, 220);
         } else poser(0, true);
       };
       btn.addEventListener('pointerup', fin);
@@ -380,89 +499,172 @@
         if (btn.dataset.lance) { delete btn.dataset.lance; return; }
         if (glisse) return;
         UI.haptic('light');
-        acts[g.dataset.glisse]();
+        lancer(g.dataset.glisse);
       }, true);
-    });
-    root.querySelectorAll('[data-mood]').forEach((b) => b.onclick = () => {
-      UI.haptic('select');
-      setPrefs({ mood: b.dataset.mood, category: 'all' });
-      ouvrirRoue();
     });
   }
 
   /* ============================================================
-     Les pop-up
-     ============================================================ */
+     La pop-up de tirage
 
-  /* L'humeur. On choisit dans la pop-up, le resultat s'affiche
-     dans la meme pop-up : on ne repart pas chercher ailleurs. */
-  function ouvrirMood() {
-    const p = prefs();
-    const carte = (e) => {
-      const mol = MOODS.MOLECULES[e.molecule];
-      return '<button class="moodcarte' + (p.mood === e.id ? ' on' : '') + '" data-m="' + e.id + '"' +
-        ' style="--mc:' + mol.teinte + '">' +
-        '<span class="ic">' + Icon(e.icon, 22) + '</span>' +
-        '<b>' + UI.esc(e.nom) + '</b>' +
-        '<small>' + UI.esc(e.sub) + '</small></button>';
-    };
+     Trois façons de décider, en modes d'une même pop-up :
+       Roue        tu filtres, tu lances, la roue choisit ;
+       Trois idées trois propositions, tu gardes la tienne ;
+       Surprise    zéro réglage, une seule idée, tout de suite.
+     Le dernier mode utilisé est retenu. Une humeur choisie sur la
+     page s'applique aux trois modes, le temps de la pop-up.
+     ============================================================ */
+  const MODES = [['roue', 'Roue'], ['trois', 'Trois idées'], ['surprise', 'Surprise']];
+
+  function ouvrirTirage(opts) {
+    opts = opts || {};
+    let mode = opts.mode || Store.get('actMode', 'roue');
+    if (!MODES.some((m) => m[0] === mode)) mode = 'roue';
+    let mood = opts.mood || null;
+    const etat = mood && global.Mood ? Mood.etat(mood) : null;
+    if (!etat) mood = null;
+    const sousTitre = etat
+      ? 'Pour : ' + (COURT[mood] || etat.nom) + (Mood.estSociale(etat.molecule) ? '. Rien de solo ici.' : '.')
+      : 'Selon l\'heure, la météo et tes goûts.';
+
     UI.openSheet(
-      teteSheet('Choisis ton mood', 'On te propose ce qui va vraiment avec.', ['#4B3A8C', '#8A6FD6'], 'coeur') +
+      teteSheet('Trouve-moi une idée', sousTitre, ['#B4472C', '#E8804F'], 'cible') +
       '<div class="mbody">' +
-        '<div class="moodgrille">' + MOODS.ETATS.map(carte).join('') + '</div>' +
-        (p.mood ? '<button class="btn ghost block" style="margin-top:14px" data-off>Enlever le mood</button>' : '') +
-        '<div id="moodOut"></div>' +
+        '<div class="seg full act-modes" role="tablist" aria-label="Façon de décider">' + MODES.map((m) =>
+          '<button role="tab" data-mode="' + m[0] + '" class="' + (m[0] === mode ? 'on' : '') + '"' +
+          ' aria-selected="' + (m[0] === mode) + '">' + m[1] + '</button>').join('') + '</div>' +
+        (etat ? '<div data-moodban></div>' : '') +
+        '<div data-zone></div>' +
       '</div>',
       { onMount: (sh) => {
-        const out = sh.querySelector('#moodOut');
-        const off = sh.querySelector('[data-off]');
-        if (off) off.onclick = () => { setPrefs({ mood: null }); UI.closeSheet(); render(); };
-        sh.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+        const zone = sh.querySelector('[data-zone]');
+        const ban = sh.querySelector('[data-moodban]');
+        if (ban) ban.innerHTML = moodBanner(mood);
+        const dessiner = () => {
+          sh.querySelectorAll('[data-mode]').forEach((b) => {
+            const on = b.dataset.mode === mode;
+            b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on));
+          });
+          if (mode === 'roue') modeRoue(zone, mood);
+          else if (mode === 'trois') modeTrois(zone, mood);
+          else modeSurprise(zone, mood);
+        };
+        sh.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => {
+          if (b.dataset.mode === mode) return;
+          mode = b.dataset.mode;
+          Store.set('actMode', mode);
           UI.haptic('select');
-          setPrefs({ mood: b.dataset.m, category: 'all' });
-          sh.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b));
-          out.innerHTML = moodBanner(prefs()) +
-            '<button class="btn primary block lg" style="margin-top:14px" data-go>' +
-            Icon('dice', 18) + 'Tourner avec ce mood</button>';
-          out.querySelector('[data-go]').onclick = () => { UI.closeSheet(); ouvrirRoue(); };
-          out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          dessiner();
         });
+        dessiner();
       } });
   }
 
-  /* La roue, dans sa pop-up. Le resultat s'affiche dessous, sans
-     jamais revenir polluer l'accueil. */
-  function ouvrirRoue() {
+  /* Mode Roue : les catégories du lieu en puces, puis la roue. */
+  function modeRoue(zone, mood) {
     const p = prefs();
-    const cats = Array.from(new Set(Store.all('activities').filter((a) => a.city === p.city).map((a) => a.category)));
-    UI.openSheet(
-      teteSheet('Tourner la roue', p.mood ? 'Filtrée par ton mood du moment.' : 'Tout ce qui est possible ici.',
-        ['#B4472C', '#E8804F'], 'cible') +
-      '<div class="mbody">' +
-        (p.mood ? '' : '<div class="chips" style="margin-bottom:12px">' +
-          '<button class="chip ' + (p.category === 'all' ? 'on' : '') + '" data-cat="all">Tout</button>' +
-          cats.map((c) => '<button class="chip ' + (p.category === c ? 'on' : '') + '" data-cat="' + UI.attr(c) + '">' + UI.esc(c) + '</button>').join('') +
-          '</div>') +
-        '<div id="actRoul"></div>' +
-      '</div>',
-      { onMount: (sh) => {
-        const monter = () => {
-          roul = Roulette.mount(sh.querySelector('#actRoul'), {
-            items: () => pool().map((a) => Object.assign({}, a, { label: a.nom, icon: iconFor(a) })),
-            weight: (a) => weightOf(a),
-            cta: 'TOURNER',
-            emptyText: 'Aucune activité avec ces filtres',
-            onResult: (a, box) => onResult(a, box)
-          });
-        };
-        monter();
-        sh.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => {
-          UI.haptic('select');
-          setPrefs({ category: b.dataset.cat });
-          sh.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b));
-          if (roul) roul.refresh();
-        });
-      } });
+    const cats = mood ? [] : Array.from(new Set(pool({ ignoreCategory: true }).map((a) => a.category).filter(Boolean)));
+    zone.innerHTML =
+      (cats.length > 1 ? '<div class="chips act-cats">' +
+        '<button class="chip ' + (p.category === 'all' ? 'on' : '') + '" data-cat="all">Tout</button>' +
+        cats.map((c) => '<button class="chip ' + (p.category === c ? 'on' : '') + '" data-cat="' + UI.attr(c) + '">' + UI.esc(c) + '</button>').join('') +
+        '</div>' : '') +
+      '<div data-roul></div>';
+    roul = Roulette.mount(zone.querySelector('[data-roul]'), {
+      items: () => pool({ mood: mood }).map((a) => Object.assign({}, a, { label: a.nom, icon: iconFor(a) })),
+      weight: (a) => weightOf(a),
+      cta: 'TOURNER',
+      emptyText: 'Aucune idée avec ces filtres',
+      onResult: (a, box) => onResult(a, box, null, { mood: mood })
+    });
+    zone.querySelectorAll('[data-cat]').forEach((b) => b.onclick = () => {
+      UI.haptic('select');
+      setPrefs({ category: b.dataset.cat });
+      zone.querySelectorAll('[data-cat]').forEach((x) => x.classList.toggle('on', x === b));
+      if (roul) roul.refresh();
+      render();
+    });
+  }
+
+  /* Mode Trois idées : on glisse, trois cartes arrivent ; on touche
+     la sienne, ou la roue tranche entre les trois. */
+  function modeTrois(zone, mood) {
+    zone.innerHTML = glisseurHtml('trois', 'Glisse pour trois idées') + '<div data-trois></div>';
+    const tirer = () => {
+      const all = pool({ mood: mood });
+      const out = zone.querySelector('[data-trois]');
+      if (all.length < 3) {
+        out.innerHTML = '<p class="act-vide">' + Icon('info', 15) + '<span>' + (localesEtat === 'load'
+          ? 'Je regarde ce qu\'il y a autour de toi, une seconde…'
+          : 'Pas assez d\'idées pour en proposer trois. Essaie la roue, ou retire un filtre.') + '</span></p>';
+        return;
+      }
+      const picks = Roulette.pickMany(all, 3, { weight: weightOf, sharpness: 2 });
+      UI.haptic('launch');
+      out.innerHTML = '<div class="idees">' + picks.map(carteIdee).join('') + '</div>' +
+        '<button class="btn block lg" style="margin-top:12px" data-wheel>' + Icon('dice', 17) + 'Laisser la roue décider</button>' +
+        '<div data-result></div>';
+      Photos.hydrate(out);
+      const box = out.querySelector('[data-result]');
+      const choisir = (i, why) => {
+        out.querySelectorAll('[data-i]').forEach((b) => b.classList.toggle('choisie', +b.dataset.i === i));
+        onResult(picks[i], box, why, { mood: mood });
+        setTimeout(() => box.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      };
+      out.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { UI.haptic('select'); choisir(+b.dataset.i, 'tu l\'as choisie parmi trois'); });
+      out.querySelector('[data-wheel]').onclick = async () => {
+        const winner = Roulette.pick(picks, { weight: weightOf });
+        const i = picks.indexOf(winner);
+        const cartes = Array.from(out.querySelectorAll('[data-i]'));
+        for (let k = 0; k < 7 + i; k++) {
+          cartes.forEach((c, j) => c.classList.toggle('balaye', j === k % 3));
+          UI.haptic('tick');
+          await UI.sleep(90 + k * 18);
+        }
+        cartes.forEach((c) => c.classList.remove('balaye'));
+        UI.haptic('success');
+        choisir(i, 'la roue a tranché entre trois idées');
+      };
+    };
+    brancherGlisseurs(zone, tirer);
+  }
+
+  /* Mode Surprise : aucun réglage. L'app regarde le moment, la
+     météo et tes goûts, et révèle UNE idée. */
+  function modeSurprise(zone, mood) {
+    zone.innerHTML = glisseurHtml('surprise', 'Glisse pour être surpris') +
+      '<div class="suspense hide" data-sus>' + Vis.html('surprise', { classe: 'bond' }) +
+        '<p>Je regarde l\'heure, la météo et ce que tu aimes…</p></div>' +
+      '<div data-result></div>';
+    const box = zone.querySelector('[data-result]'), sus = zone.querySelector('[data-sus]');
+    let dernier = null;
+    const reveler = () => {
+      const all = pool({ ignoreCategory: true, ignoreFav: true, mood: mood });
+      if (!all.length) {
+        box.innerHTML = '<p class="act-vide">' + Icon('info', 15) + '<span>' + (localesEtat === 'load'
+          ? 'Je regarde ce qu\'il y a autour de toi, une seconde…' : 'Rien à proposer ici pour l\'instant.') + '</span></p>';
+        return;
+      }
+      const tirer = () => Roulette.pick(all, { weight: weightOf, sharpness: 2.2 });
+      let w = tirer(), essais = 0;
+      while (w && dernier && w.id === dernier.id && all.length > 1 && essais++ < 6) w = tirer();
+      dernier = w;
+      const wx = ctx && ctx.weather;
+      const bits = [];
+      if (wx) bits.push(wx.text.toLowerCase() + ', ' + wx.temp + ' degrés');
+      if (ctx) { bits.push(ctx.slot); if (ctx.weekend) bits.push('week-end'); }
+      const free = global.Cal ? Cal.timeAvailable() : 0;
+      if (free && free < 240) bits.push(UI.fmt.dur(free) + ' devant toi');
+      UI.haptic('launch');
+      box.innerHTML = '';
+      sus.classList.remove('hide');
+      setTimeout(() => {
+        if (!sus.isConnected) return;
+        sus.classList.add('hide');
+        onResult(w, box, bits.join(', '), { mood: mood });
+      }, 900);
+    };
+    brancherGlisseurs(zone, reveler);
   }
 
   /* Ajouter : une activité ou une adresse, en deux grandes cartes.
@@ -502,25 +704,62 @@
       '<span class="tx"><b>' + UI.esc(nom) + '</b><small>' + UI.esc(sub) + '</small></span>' +
       '<span class="switch ' + (on ? 'on' : '') + '"></span></button>';
     UI.openSheet(
-      teteSheet('Réglages', 'Ce qui entre dans le tirage.', ['#4A5464', '#8492A6'], 'roue') +
+      teteSheet('Réglages du tirage', 'Ce qui entre dans le tirage.', ['#4A5464', '#8492A6'], 'roue') +
       '<div class="mbody"><div class="list">' +
         ligne('favOnly', 'Mes favoris seulement', 'Ignore tout le reste', p.favOnly) +
-        ligne('avoidRecent', 'Éviter ce que je viens de faire', 'Sur les dix derniers jours', p.avoidRecent) +
+        ligne('avoidRecent', 'Éviter ce qui vient de sortir', 'Sur les ' + JOURS_RECENTS + ' derniers jours', p.avoidRecent) +
         ligne('events', 'Événements du moment', 'Concerts, marchés, expositions', p.events) +
       '</div>' +
       '<div id="evOut">' + eventsBlock() + '</div>' +
       '</div>',
       { onMount: (sh) => {
+        /* La liste des événements se redessine quand la recherche se
+           termine, et ses boutons sont branchés à chaque fois. */
+        const majEvents = () => {
+          const out = sh.querySelector('#evOut');
+          if (!out || !out.isConnected) return;
+          out.innerHTML = eventsBlock();
+          const ref = out.querySelector('[data-act="refreshEvents"]');
+          if (ref) ref.onclick = () => {
+            UI.haptic('tap');
+            Events.clearCache(ctx.place.name);
+            events = [];
+            const pr = loadEvents();
+            majEvents();
+            pr.then(majEvents);
+          };
+          out.querySelectorAll('[data-ev]').forEach((b) => b.onclick = () => {
+            const ev = events.find((e) => e.id === b.dataset.ev);
+            if (ev) ouvrirEvenement(ev);
+          });
+        };
+        majEvents();
+        if (prefs().events && eventsLoading) eventsPromesse.then(majEvents);
         sh.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => {
           const k = b.dataset.toggle, next = !prefs()[k];
           setPrefs({ [k]: next });
           UI.haptic('toggle');
           b.querySelector('.switch').classList.toggle('on', next);
           if (k === 'events') {
-            if (next && !events.length) loadEvents();
-            sh.querySelector('#evOut').innerHTML = eventsBlock();
+            const pr = next && !events.length ? loadEvents() : null;
+            majEvents();
+            if (pr) pr.then(majEvents);
           }
+          render();
         });
+      } });
+  }
+
+  /* Un événement de la liste : sa carte résultat, avec Voir sur la
+     carte et Planifier, dans sa propre pop-up. Ce n'est pas un
+     tirage : rien n'est noté dans l'historique. */
+  function ouvrirEvenement(ev) {
+    UI.openSheet(
+      teteSheet(ev.nom, Events.label(ev), ['#4A5464', '#8492A6'], 'etoile') +
+      '<div class="mbody"><div data-result></div></div>',
+      { onMount: (sh) => {
+        const box = sh.querySelector('[data-result]');
+        onResult(ev, box, null, { pasDeLog: true });
       } });
   }
 
@@ -535,34 +774,21 @@
   }
 
   /* ============================================================
-     Le bandeau d'accueil
-
-     C'est le premier ecran de l'application : il doit se lire
-     comme une image, pas comme un formulaire. Ville, meteo du
-     moment, moment de la journee, tout d'un coup d'oeil, sur un
-     aplat colore par la saison.
+     L'en-tête : une pastille Lieu + rayon (la même que Ville et
+     Aujourd'hui), la météo du moment, le menu ⋯, puis la question
+     en grand.
      ============================================================ */
-  const CIELS = {
-    printemps: ['#2F7FA8', '#79C0D8'],
-    ete:       ['#1E7FA6', '#57BFD6'],
-    automne:   ['#8A5A2B', '#C99050'],
-    hiver:     ['#2C4A6B', '#5C82A8']
-  };
-  const MOMENTS = { matin: 'Ce matin', midi: 'Ce midi', 'après-midi': 'Cet apres-midi', soiree: 'Ce soir', nuit: 'Cette nuit' };
-
-  /* L'en-tête de la maquette Aurora : deux pastilles de verre (le
-     lieu, la météo), puis la question en grand. Le lieu reste un
-     bouton : c'est là qu'on change de ville. */
   const QUAND = { matin: 'ce matin', midi: 'ce midi', 'après-midi': 'cet après-midi', soiree: 'ce soir', nuit: 'cette nuit' };
-  function headerBlock(n) {
+  function headerBlock() {
     const wx = ctx && ctx.weather;
     const quand = QUAND[UI.day.slot()] || "aujourd'hui";
     return '<div class="section tete-act">' +
-      '<div class="row" style="gap:8px;flex-wrap:wrap">' +
-        '<button class="chip" data-place>' + Icon('pin', 15) + UI.esc(cityName(prefs().city)) + Icon('next', 13) + '</button>' +
-        (wx ? '<span class="chip">' + Icon(wx.icon, 15) + wx.temp + '° ' + UI.esc(quand) + '</span>' : '') +
-        '<span class="chip">' + (localesEtat === 'load' ? '<span class="minispin"></span>' : '') + n + ' idée' + (n > 1 ? 's' : '') + '</span>' +
-        '<button class="chip" data-rayon aria-label="Régler la distance">' + Icon('location', 14) + rayon() + ' km' + Icon('next', 12) + '</button>' +
+      '<div class="act-barre">' +
+        '<button class="chip act-lieu" data-place aria-label="' + UI.attr('Lieu : ' + nomLieu() + ', rayon ' + rayon() + ' km. Changer') + '">' +
+          Icon('pin', 15) + '<span class="act-ville">' + UI.esc(nomLieu()) + '</span>' +
+          '<span class="act-rayon">' + rayon() + ' km</span>' + Icon('next', 13) + '</button>' +
+        (wx ? '<span class="chip act-meteo">' + Icon(wx.icon, 15) + wx.temp + '°</span>' : '') +
+        '<button class="tbtn act-plus" data-act="menu" aria-label="Plus d\'actions">' + DOTS + '</button>' +
       '</div>' +
       '<h1>On fait quoi<br>' + UI.esc(quand) + '&nbsp;?</h1>' +
     '</div>';
@@ -570,31 +796,22 @@
 
   /* Le bandeau qui explique la règle. C'est lui qui fait la
      différence entre un filtre et un vrai conseil. */
-  function moodBanner(p) {
-    const e = Mood.etat(p.mood);
+  function moodBanner(mood) {
+    const e = Mood.etat(mood);
     if (!e) return '';
     const mol = Mood.molecule(e.molecule);
     const sociale = Mood.estSociale(e.molecule);
     const jours = Mood.joursSansLien();
-
-    return '<div class="section" style="padding-top:10px">' +
-      '<div class="panel" style="border-left:3px solid ' + mol.teinte + '">' +
-        '<div class="row" style="gap:9px;align-items:flex-start">' +
-          '<span style="color:' + mol.teinte + ';flex:none">' + Icon(mol.icon, 19) + '</span>' +
-          '<div><b style="font-size:15px;display:block">' + UI.esc(e.sub) + '</b>' +
-          '<small class="muted" style="display:block;margin-top:2px">' + UI.esc(mol.court || mol.nom) + ' · ' + UI.esc(mol.role) + '</small>' +
-          '<p style="font-size:13.5px;line-height:1.5;margin-top:8px">' + UI.esc(e.phrase) + '</p></div>' +
-        '</div>' +
-      '</div>' +
-      (sociale
-        ? '<div class="banner warn" style="margin-top:10px">' + Icon('users', 18) +
-          '<span><b>Rien de solo ici, et ce n\'est pas un choix de design.</b> ' +
-          'Cette molécule ne se sécrète pas seul devant un écran. ' +
-          'Tout ce qui suit implique quelqu\'un d\'autre.' +
-          (jours != null && jours >= 3 ? ' Ça fait ' + jours + ' jours que tu n\'as rien fait avec quelqu\'un.' : '') +
-          '</span></div>'
-        : '') +
-      '<p class="muted" style="font-size:12px;margin-top:10px;line-height:1.5">' + UI.esc(MOODS.MIROIR[e.molecule]) + '</p>' +
+    /* Une seule carte, courte : ce que l'humeur demande, et la règle
+       sociale quand elle s'applique. Le détail scientifique reste
+       dans Progression. */
+    return '<div class="panel act-moodban" style="--mc:' + UI.attr(mol.teinte) + '">' +
+      '<span class="pt">' + Icon(sociale ? 'users' : mol.icon, 16) + '</span>' +
+      '<div><b>' + UI.esc(e.sub) + '</b>' +
+      '<p>' + UI.esc(sociale
+        ? 'Rien de solo ici : cette tasse ne se remplit qu\'avec quelqu\'un d\'autre.' +
+          (jours != null && jours >= 3 ? ' Ça fait ' + jours + ' jours.' : '')
+        : e.phrase) + '</p></div>' +
       '</div>';
   }
 
@@ -604,7 +821,7 @@
     const up = Events.soon(events, 10);
     if (!up.length) {
       return '<div class="section"><div class="banner">' + Icon('calendar', 18) +
-        '<span>Rien d\'annoncé ' + UI.esc(prep(cityName(prefs().city))) + ' ces jours-ci.</span></div></div>';
+        '<span>Rien d\'annoncé ' + UI.esc(prep(nomLieu())) + ' ces jours-ci.</span></div></div>';
     }
     return '<div class="section"><div class="sechead"><h2 style="font-size:16px">En ce moment</h2>' +
       '<button data-act="refreshEvents">Actualiser</button></div>' +
@@ -642,13 +859,34 @@
     return m[a.kind] || 'activity';
   }
 
+  /* « Éviter ce qui vient de sortir » : ce que la roue a déjà
+     proposé (tirage) et ce qui a vraiment été fait (activite), sur la
+     même fenêtre que le libellé du réglage. */
+  const JOURS_RECENTS = 14;
+  function recentsActivites() {
+    const out = Reco.recentMap('activite', JOURS_RECENTS);
+    const tires = Reco.recentMap('tirage', JOURS_RECENTS);
+    Object.keys(tires).forEach((id) => { if (!out[id] || tires[id] > out[id]) out[id] = tires[id]; });
+    return out;
+  }
+  function recentsLieux() {
+    const out = Reco.recentMap('etablissement', JOURS_RECENTS);
+    const cut = Date.now() - JOURS_RECENTS * 86400e3;
+    Store.history('tirage', 400).forEach((h) => {
+      const id = h.payload && h.payload.venueId;
+      if (id && h.at >= cut && !out[id]) out[id] = h.at;
+    });
+    return out;
+  }
+
   function weightOf(a) {
     const p = prefs();
-    if (p.mood && a.isMood && global.Mood) return Mood.weight(a, ctx);
+    if (a.isMood && global.Mood) return Mood.weight(a, ctx);
     const copy = Object.assign({}, a);
     Reco.scorePlace(copy, ctx, {
       favIds: new Set(Store.all('activities').filter((x) => Store.isFav('activity', x.id)).map((x) => x.id)),
-      recent: p.avoidRecent ? Reco.recentMap('activite', 45) : {}
+      recent: p.avoidRecent ? recentsActivites() : {},
+      recentMot: 'proposé'
     });
     /* Un événement qui a lieu aujourd'hui mérite d'être poussé. */
     if (a.isEvent) {
@@ -663,25 +901,47 @@
   /* ============================================================
      Résultat
      ============================================================ */
-  async function onResult(a, box, why) {
-    Store.log('activite', { id: a.id, label: a.nom, kind: a.kind, category: a.category });
-    if (global.Game) Game.award('roulette', 5);
+  /* Un tirage n'est pas une sortie. On le note sous « tirage »
+     (ce que la roue a proposé), une seule fois, avec l'établissement
+     quand il y en a un. L'historique « activite », qui nourrit
+     l'équilibre des humeurs et l'alerte « jours sans voir
+     personne », est réservé à ce qui a vraiment été fait. */
+  function noterTirage(a, venue) {
+    Store.log('tirage', {
+      id: a.id, label: a.nom, kind: a.kind, category: a.category,
+      venueId: venue ? venue.id : undefined, venue: venue ? venue.nom : undefined
+    });
+  }
 
-    if (a.isMood && global.Mood) Mood.log(prefs().mood, a);
+  async function onResult(a, box, why, opts) {
+    opts = opts || {};
+    const loguer = !opts.pasDeLog;
+    if (loguer && global.Game) Game.award('roulette', 5);
+    if (loguer && a.isMood && global.Mood && opts.mood) Mood.log(opts.mood, a);
 
     box.innerHTML = resultCard(a, null, true, why);
-    bindResult(box, a, null);
+    bindResult(box, a, null, opts);
     Photos.hydrate(box);
-    if (a.isEvent) { const s = box.querySelector('[data-venue]'); if (s) s.innerHTML = ''; return; }
+    const sansLieu = () => {
+      const s = box.querySelector('[data-venue]'); if (s) s.innerHTML = '';
+      if (loguer) noterTirage(a, null);
+    };
+    if (a.isEvent) return sansLieu();
 
-    /* Une source d'humeur qui ne se rattache à aucun lieu — un câlin,
-       une douche froide, un appel — n'a pas d'établissement à
+    /* Une source d'humeur qui ne se rattache à aucun lieu (un câlin,
+       une douche froide, un appel) n'a pas d'établissement à
        chercher. Aller interroger l'IA là-dessus serait absurde. */
-    if (a.isMood && !needsVenue(a.kind)) { const s = box.querySelector('[data-venue]'); if (s) s.innerHTML = ''; return; }
+    if (a.isMood && !needsVenue(a.kind)) return sansLieu();
 
     const p = prefs();
-    if (p.source === 'mine') return;
-    const local = Store.all('places').filter((x) => x.kind === a.kind && (!x.city || x.city === p.city));
+    if (p.source === 'mine') return sansLieu();
+    /* Les adresses gardées autrefois portaient les coordonnées du
+       centre-ville, pas les leurs : on les oublie pour que la carte
+       cherche la vraie adresse et qu'aucune distance fausse
+       (« 0 m ») ne s'affiche. */
+    const pl = (ctx && ctx.place) || {};
+    const local = Store.all('places').filter((x) => x.kind === a.kind && (!x.city || x.city === p.city))
+      .map((x) => (x.lat === pl.lat && x.lon === pl.lon) ? Object.assign({}, x, { lat: undefined, lon: undefined }) : x);
     let candidates = local;
 
     if (AI.available() && needsVenue(a.kind)) {
@@ -691,6 +951,7 @@
       catch (e) {
         const s2 = box.querySelector('[data-venue]');
         if (s2) s2.innerHTML = '<p class="muted" style="font-size:12.5px">' + UI.esc(AI.humanError(e)) + '</p>';
+        if (loguer) noterTirage(a, null);
         return;
       }
     }
@@ -699,18 +960,21 @@
     if (!candidates.length) {
       const s = box.querySelector('[data-venue]');
       if (s) s.innerHTML = avant ? '<p class="muted" style="font-size:12.5px">Aucune adresse connue dans ton budget ' + '€'.repeat(budget()) + ' pour ça.</p>' : '';
+      if (loguer) noterTirage(a, null);
       return;
     }
 
     const ranked = Reco.rank(candidates, ctx, {
       favIds: new Set(Store.all('places').filter((x) => Store.isFav('place', x.id)).map((x) => x.id)),
-      recent: p.avoidRecent ? Reco.recentMap('etablissement', 45) : {}
+      recent: p.avoidRecent ? recentsLieux() : {},
+      recentMot: 'proposé'
     });
     const venue = Roulette.pick(ranked, { weight: (x) => x._score, sharpness: 1.9 });
+    if (!box.isConnected) { if (loguer) noterTirage(a, venue); return; }
     box.innerHTML = resultCard(a, Object.assign(venue, { _pool: ranked.length }), false, why);
-    bindResult(box, a, venue);
+    bindResult(box, a, venue, opts);
     Photos.hydrate(box);
-    Store.log('etablissement', { id: venue.id, label: venue.nom, kind: a.kind, act: a.nom });
+    if (loguer) noterTirage(a, venue);
   }
 
   const VENUE_KINDS = new Set(['bar', 'cafe', 'restaurant', 'brunch', 'glacier', 'musee', 'galerie', 'exposition', 'cinema', 'bowling', 'karting', 'escape', 'spa', 'golf', 'shopping', 'marche', 'equitation', 'tennis']);
@@ -743,20 +1007,24 @@
     equitation: ['#8A6A3E', '#3D2D16']
   };
 
+  const POUCE = (bas) => '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' +
+    (bas ? ' style="transform:rotate(180deg)"' : '') + '><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Z"/><path d="M7 10l4-7a2.5 2.5 0 0 1 3 2.6L13.5 9H19a2 2 0 0 1 2 2.3l-1.3 7.6A2.5 2.5 0 0 1 17.2 21H7"/></svg>';
+
   function resultCard(a, venue, loading, extraWhy) {
     const title = venue ? venue.nom : a.nom;
     const kicker = venue ? a.nom : (a.isEvent ? Events.label(a) : a.category);
+    /* La valeur (note ou prix) s'affiche en grand dans la tête de
+       carte et la catégorie en surtitre : la ligne de méta ne les
+       répète pas. */
     const meta = [];
     if (venue) {
-      if (venue.rating) meta.push(venue.rating.toFixed(1).replace('.', ',') + ' ★' + (venue.reviews ? ' · ' + UI.fmt.n(venue.reviews) + ' avis' : ''));
+      if (venue.reviews) meta.push(UI.fmt.n(venue.reviews) + ' avis');
       if (venue._distance != null) meta.push(UI.fmt.km(venue._distance));
       if (venue.price) meta.push('€'.repeat(venue.price));
       if (venue.hours) meta.push(venue.hours);
+      if (venue._pool > 1) meta.push('choisi parmi ' + venue._pool);
     } else {
-      if (a.price != null) meta.push(a.price === 0 ? 'Gratuit' : '€'.repeat(a.price));
       if (a.lieu) meta.push(a.lieu);
-      /* La catégorie est déjà en surtitre : inutile de la répéter. */
-      if (!a.isEvent && !a.isMood) meta.push(a.category);
       if (a.isMood && a.avecQuelquun) meta.push(a.social === 'groupe' ? 'à plusieurs' : 'à deux');
       meta.push(UI.fmt.dur(a.minutes || Cal.durationOf(a)));
     }
@@ -779,36 +1047,43 @@
       '</div>' +
       '<div class="rbody">' +
       (venue && venue.pitch ? '<p class="muted" style="font-size:13.5px;margin-top:6px">' + UI.esc(venue.pitch) + '</p>' : '') +
-      (a.description ? '<p class="muted" style="font-size:13.5px;margin-top:6px">' + UI.esc(a.description) + '</p>' : '') +
+      (a.description && !(venue && venue.pitch) ? '<p class="muted" style="font-size:13.5px;margin-top:6px">' + UI.esc(a.description) + '</p>' : '') +
       (meta.length ? '<div class="rmeta">' + meta.map((m) => '<span>' + UI.esc(m) + '</span>').join('') + '</div>' : '') +
-      (venue && venue._pool > 1 ? '<p class="muted" style="font-size:11.5px;margin-top:8px">Choisi parmi ' + venue._pool + ' établissements</p>' : '') +
       (a.isEvent && a.source ? '<p class="muted" style="font-size:11.5px;margin-top:8px">Source : ' + UI.esc(a.source) + '</p>' : '') +
       (a.isEvent && !a.fiable ? '<div class="warn" style="margin-top:10px">Date et lieu à vérifier avant de te déplacer.</div>' : '') +
       (a.isMood && a.note ? '<div class="rwhy">' + UI.esc(a.note) + '</div>' : '') +
+      /* avecQuelquun vaut déjà « social » pour les activités locales
+         (mood.js) : un café pour « Sans énergie » n'avertit pas. Une
+         source dédiée duo ou groupe avertit toujours, avec un mot plus
+         doux quand la tasse visée peut se remplir seul. */
       (a.isMood && a.avecQuelquun
-        ? '<div class="warn" style="margin-top:10px">Celle-là ne marche qu\'à plusieurs. Seul, elle ne t\'apportera rien.</div>'
+        ? '<div class="warn" style="margin-top:10px">' + (global.Mood && Mood.estSociale(a.molecule)
+            ? 'Celle-là ne marche qu\'à plusieurs. Seul, elle ne t\'apportera rien.'
+            : 'Celle-là se fait avec quelqu\'un d\'autre.') + '</div>'
         : '') +
       (why ? '<div class="rwhy"><b>Pourquoi ? </b>' + UI.esc(why) + '</div>' : '') +
       '<div data-venue>' + (loading && !a.isEvent && needsVenue(a.kind) && AI.available() ? UI.thinking('Recherche des adresses…') : '') + '</div>' +
+      /* Une action principale, « On y va », qui note une vraie sortie.
+         À côté, la carte, le favori et « Garder ». Dessous, en
+         discret : planifier, avec qui, et l'avis qui apprend. */
       '<div class="ract">' +
-        (venue || a.lieu
-          ? '<button class="btn primary grow lg" data-maps>' + Icon('location', 17) + 'Voir sur la carte</button>'
-          : (a.isMood && a.avecQuelquun
-              ? '<button class="btn primary grow lg" data-who>' + Icon('users', 17) + 'Avec qui ?</button>'
-              : '<button class="btn primary grow lg" data-cal>' + Icon('calendar', 17) + 'Planifier</button>')) +
+        '<button class="btn primary grow lg" data-y>' + Icon('check', 17) + 'On y va</button>' +
+        (venue || a.lieu ? '<button class="btn lg" data-maps aria-label="Voir sur la carte">' + Icon('location', 17) + '</button>' : '') +
         '<button class="btn lg" data-fav aria-label="Favori"><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 17) + '</span></button>' +
-        (venue ? '<button class="btn lg" data-save aria-label="Garder">' + Icon('plus', 17) + '</button>' : '') +
+        (venue ? '<button class="btn lg" data-save aria-label="Garder dans mes adresses">' + Icon('plus', 17) + '</button>' : '') +
       '</div>' +
-      ((venue || a.lieu) && a.isMood && a.avecQuelquun
-        ? '<button class="btn block" style="margin-top:8px" data-who>' + Icon('users', 16) + 'Avec qui ?</button>' : '') +
-      '<div class="row" style="gap:8px;margin-top:10px">' +
-        '<button class="btn sm ghost" data-like="1">Bon choix</button>' +
-        '<button class="btn sm ghost" data-like="0">Pas envie</button>' +
+      '<div class="act-second">' +
+        '<button class="btn sm ghost" data-cal>' + Icon('calendar', 15) + 'Planifier</button>' +
+        '<button class="btn sm ghost" data-who>' + Icon('users', 15) + 'Avec qui ?</button>' +
+        '<span class="grow"></span>' +
+        '<button class="btn sm ghost act-pouce" data-like="1" aria-label="Bon choix" title="Bon choix">' + POUCE(false) + '</button>' +
+        '<button class="btn sm ghost act-pouce" data-like="0" aria-label="Pas envie" title="Pas envie">' + POUCE(true) + '</button>' +
       '</div>' +
       '</div></div>';
   }
 
-  function bindResult(box, a, venue) {
+  function bindResult(box, a, venue, opts) {
+    opts = opts || {};
     const q = (s) => box.querySelector(s);
     const target = venue || a;
     if (q('[data-maps]')) q('[data-maps]').onclick = () => openMaps(venue || { nom: a.nom, adresse: a.lieu });
@@ -817,11 +1092,12 @@
       UI.haptic('toggle'); UI.toast(on ? 'Ajouté aux favoris' : 'Retiré');
       e.currentTarget.innerHTML = '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 17) + '</span>';
     };
+    if (q('[data-y]')) q('[data-y]').onclick = (e) => onYVa(e.currentTarget, a, venue, opts);
     if (q('[data-cal]')) q('[data-cal]').onclick = () => {
       const slotFree = Cal.freeSlot(a.isEvent ? a.debut : UI.day.today(), Cal.durationOf(a));
       Cal.add({
         title: (venue ? venue.nom : a.nom),
-        location: venue ? (venue.adresse || cityName(prefs().city)) : (a.lieu || cityName(prefs().city)),
+        location: venue ? (venue.adresse || nomLieu()) : (a.lieu || nomLieu()),
         description: a.isEvent ? a.description : a.nom,
         kind: 'activite',
         minutes: Cal.durationOf(a),
@@ -833,16 +1109,51 @@
     if (q('[data-save]')) q('[data-save]').onclick = () => {
       if (Store.find('places', venue.id)) { UI.toast('Déjà enregistré'); return; }
       Store.add('places', Object.assign({}, venue, { id: venue.id, city: prefs().city, source: 'ai-kept' }));
-      UI.toast('Ajouté à mes établissements'); render();
+      UI.toast('Ajouté à mes adresses'); if (root && root.isConnected) render();
     };
     box.querySelectorAll('[data-like]').forEach((b) => b.onclick = () => {
       Reco.learn(target, b.dataset.like === '1');
       UI.haptic(b.dataset.like === '1' ? 'success' : 'tap');
-      UI.toast(b.dataset.like === '1' ? 'Noté' : 'On évitera');
+      UI.toast(b.dataset.like === '1' ? 'Noté : plus d\'idées comme ça' : 'Noté : on en proposera moins');
+      box.querySelectorAll('[data-like]').forEach((x) => x.classList.toggle('on', x === b));
     });
   }
 
-  /* « Avec qui ? » — l'étape qui manque à toutes les applications de
+  /* « On y va » : la différence entre un tirage et une sortie.
+     Un tirage est noté sous « tirage » (il sert seulement à varier).
+     Une sortie, elle, est un moment vécu : elle entre dans
+     l'historique comme « fait », et, pour une humeur, dans
+     l'équilibre des tasses (Mood.logFait), ce qui remet à zéro
+     l'alerte « jours sans voir personne » quand c'était à plusieurs.
+     Une humeur n'est notée qu'une fois, sous « humeur » : la noter
+     aussi sous « activite » la compterait deux fois. */
+  function onYVa(btn, a, venue, opts) {
+    if (btn.dataset.fait) return;
+    const parHumeur = !!(a.isMood && opts.mood && global.Mood && Mood.etat(opts.mood));
+    if (parHumeur) Mood.logFait(opts.mood, a);
+    else {
+      Store.log('activite', {
+        id: a.id, label: a.nom, kind: a.kind, category: a.category, fait: true,
+        venueId: venue ? venue.id : undefined, venue: venue ? venue.nom : undefined
+      });
+    }
+    const entree = Store.history(parHumeur ? 'humeur' : 'activite', 1)[0];
+    if (global.Game) Game.award('sortie', 10);
+    btn.dataset.fait = '1';
+    btn.classList.add('fait');
+    btn.innerHTML = Icon('check', 17) + 'C\'est noté';
+    UI.haptic('success');
+    if (root && root.isConnected) render();
+    UI.toast('Notée dans ton historique', 0, { label: 'Annuler', fn: () => {
+      if (entree) Store.del('history', entree.id);
+      delete btn.dataset.fait;
+      btn.classList.remove('fait');
+      btn.innerHTML = Icon('check', 17) + 'On y va';
+      if (root && root.isConnected) render();
+    } });
+  }
+
+  /* « Avec qui ? », l'étape qui manque à toutes les applications de
      ce genre. Choisir l'activité ne sert à rien si on ne va pas
      jusqu'à décider avec quelle personne, et quand. */
   function avecQui(a) {
@@ -856,8 +1167,9 @@
       UI.closeSheet();
       Cal.add({
         title: a.nom + (nom ? ' avec ' + nom : ''),
-        description: 'Proposé pour nourrir : ' +
-          ((Mood.molecule(a.molecule) || {}).court || (Mood.molecule(a.molecule) || {}).nom || ''),
+        description: a.molecule && global.Mood && Mood.molecule(a.molecule)
+          ? 'Proposé pour nourrir : ' + (Mood.molecule(a.molecule).court || Mood.molecule(a.molecule).nom)
+          : a.nom,
         kind: 'activite', minutes: duree,
         date: UI.day.key(quand),
         time: String(quand.getHours()).padStart(2, '0') + ':' + String(quand.getMinutes()).padStart(2, '0')
@@ -867,7 +1179,7 @@
     UI.openSheet(
       '<div class="mbody" style="padding-top:6px">' +
         '<h2 style="font-size:22px;margin-bottom:4px">Avec qui ?</h2>' +
-        '<p class="secdesc">' + UI.esc(a.nom) + ' — ' + UI.fmt.dur(duree) + '. ' +
+        '<p class="secdesc">' + UI.esc(a.nom) + ', ' + UI.fmt.dur(duree) + '. ' +
         'Poser un nom et une heure, c\'est ce qui fait la différence entre une bonne intention et un moment réel.</p>' +
         (gens.length
           ? '<div class="list">' + gens.map((g) =>
@@ -905,12 +1217,12 @@
   function openMaps(v) {
     if (!v) return;
     if (!global.MapPick || !MapPick.fiche) {
-      const q = encodeURIComponent((v.nom || '') + ' ' + (v.adresse || cityName(prefs().city)));
+      const q = encodeURIComponent((v.nom || '') + ' ' + (v.adresse || nomLieu()));
       window.open('https://maps.apple.com/?q=' + q, '_blank', 'noopener');
       return;
     }
     MapPick.fiche({
-      nom: v.nom, adresse: v.adresse || '', ville: cityName(prefs().city),
+      nom: v.nom, adresse: v.adresse || '', ville: nomLieu(),
       lat: v.lat, lon: v.lon, rating: v.rating, reviews: v.reviews,
       price: v.price, hours: v.hours, pitch: v.pitch,
       distance: v._distance, categorie: v.categorie || v.kind || ''
@@ -918,7 +1230,7 @@
   }
 
   /* ============================================================
-     Surprends-moi et 3 idées
+     Les visuels des idées
      ============================================================ */
 
   /* Le visuel d'une activité : la photo qu'on lui a donnée, sinon
@@ -942,101 +1254,6 @@
       '<span class="idgo">' + Icon('next', 16) + '</span></button>';
   }
 
-  /* Surprends-moi : aucun réglage, aucune roue. L'app regarde le
-     moment, la météo et tes goûts, et révèle UNE idée. C'est la
-     différence avec « Tourner la roue », où tu filtres et tu
-     regardes défiler. */
-  async function surprise() {
-    UI.haptic('launch');
-    const all = pool({ ignoreCategory: true, ignoreFav: true });
-    if (!all.length) {
-      UI.toast(localesEtat === 'load' ? 'Je regarde ce qu\'il y a autour de toi, une seconde…' : 'Rien à proposer ici pour l\'instant');
-      return;
-    }
-    const wx = ctx.weather;
-    const bits = [];
-    if (wx) bits.push(wx.text.toLowerCase() + ', ' + wx.temp + ' degrés');
-    bits.push(ctx.slot);
-    if (ctx.weekend) bits.push('week-end');
-    const free = Cal.timeAvailable();
-    if (free && free < 240) bits.push(UI.fmt.dur(free) + ' devant toi');
-
-    const tirer = () => Roulette.pick(all, { weight: weightOf, sharpness: 2.2 });
-    let winner = tirer();
-    if (!winner) return;
-
-    UI.openSheet(
-      teteSheet('Surprends-moi', 'Rien à régler : je choisis pour toi.', ['#3FA887', '#0E3F33'], 'cadeau') +
-      '<div class="mbody">' +
-        '<div class="suspense" data-sus>' + Vis.html('surprise', { classe: 'bond' }) +
-          '<p>Je regarde l\'heure, la météo et ce que tu aimes…</p></div>' +
-        '<div data-result></div>' +
-        '<button class="btn block lg hide" style="margin-top:12px" data-encore>' + Icon('refresh', 17) + 'Une autre surprise</button>' +
-      '</div>',
-      { onMount: (sh) => {
-        const box = sh.querySelector('[data-result]'), sus = sh.querySelector('[data-sus]');
-        const encore = sh.querySelector('[data-encore]');
-        const reveler = () => {
-          sus.classList.add('hide');
-          onResult(winner, box, bits.join(', '));
-          encore.classList.remove('hide');
-        };
-        setTimeout(reveler, 1100);
-        encore.onclick = () => {
-          let n = tirer(), essais = 0;
-          while (n && n.id === winner.id && essais++ < 6) n = tirer();
-          winner = n || winner;
-          UI.haptic('launch');
-          box.innerHTML = ''; sus.classList.remove('hide'); encore.classList.add('hide');
-          setTimeout(reveler, 800);
-        };
-      } });
-  }
-
-  /* Trois idées : trois cartes, on touche celle qu'on veut. Si on
-     hésite, la roue tranche entre les trois. */
-  function threeIdeas() {
-    const all = pool();
-    if (all.length < 3) {
-      UI.toast(localesEtat === 'load' ? 'Je regarde ce qu\'il y a autour de toi, une seconde…' : 'Pas assez d\'idées ici pour en proposer trois');
-      return;
-    }
-    const picks = Roulette.pickMany(all, 3, { weight: weightOf, sharpness: 2 });
-
-    UI.openSheet(
-      teteSheet('Trois idées', 'Touche celle qui te plaît, ou laisse la roue trancher.', ['#E8B04A', '#6A4210'], 'etoile') +
-      '<div class="mbody">' +
-        '<div class="idees" data-idees>' + picks.map(carteIdee).join('') + '</div>' +
-        '<button class="btn primary block lg" style="margin-top:14px" data-wheel>' + Icon('dice', 17) + 'Laisser la roue décider</button>' +
-        '<div data-result></div>' +
-      '</div>',
-      { onMount: (s) => {
-        Photos.hydrate(s);
-        const box = s.querySelector('[data-result]');
-        const choisir = (i, why) => {
-          s.querySelectorAll('[data-i]').forEach((b) => b.classList.toggle('choisie', +b.dataset.i === i));
-          onResult(picks[i], box, why);
-          setTimeout(() => box.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-        };
-        s.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { UI.haptic('select'); choisir(+b.dataset.i, 'tu l\'as choisie parmi trois'); });
-        s.querySelector('[data-wheel]').onclick = async () => {
-          const winner = Roulette.pick(picks, { weight: weightOf });
-          const i = picks.indexOf(winner);
-          const cartes = Array.from(s.querySelectorAll('[data-i]'));
-          /* Un petit balayage entre les trois cartes, puis l'arrêt. */
-          for (let k = 0; k < 7 + i; k++) {
-            cartes.forEach((c, j) => c.classList.toggle('balaye', j === k % 3));
-            UI.haptic('tick');
-            await UI.sleep(90 + k * 18);
-          }
-          cartes.forEach((c) => c.classList.remove('balaye'));
-          UI.haptic('success');
-          choisir(i, 'la roue a tranché entre trois idées');
-        };
-      } }
-    );
-  }
-
   /* ============================================================
      Recherche d'établissements par IA
      ============================================================ */
@@ -1055,7 +1272,7 @@
   async function findVenues(a) {
     const p = prefs();
     const res = await AI.json(
-      "Liste des établissements réels de type « " + a.nom + " » " + prep(cityName(p.city)) + ".\n" +
+      "Liste des établissements réels de type « " + a.nom + " » " + prep(nomLieu()) + ".\n" +
       Ctx.describe(ctx) + "\n\n" +
       "Règles strictes :\n" +
       "- uniquement des lieux qui existent vraiment et que tu connais ;\n" +
@@ -1070,8 +1287,10 @@
       nom: v.nom, adresse: v.adresse, kind: a.kind, category: a.category,
       rating: v.note > 0 ? v.note : null, reviews: v.avis > 0 ? v.avis : null,
       price: v.prix || null, pitch: v.pitch, hours: v.horaires || '',
-      city: p.city, source: 'ai',
-      lat: ctx.place.lat, lon: ctx.place.lon
+      /* Pas de coordonnées : l'IA ne les connaît pas, et celles du
+         centre-ville donnaient « 0 m » et une épingle au mauvais
+         endroit. La fiche carte géocode l'adresse elle-même. */
+      city: p.city, source: 'ai'
     }));
   }
 
@@ -1081,28 +1300,56 @@
   function bind() {
     root.querySelectorAll('[data-budget]').forEach((b) => b.onclick = () => {
       Store.set('budget', +b.dataset.budget);
-      ctx.budget = +b.dataset.budget;
+      if (ctx) ctx.budget = +b.dataset.budget;
       UI.haptic('select');
-      root.querySelectorAll('[data-budget]').forEach((x) => x.classList.toggle('on', x === b));
+      /* Le budget filtre le vivier : le nombre d'idées suit. */
+      render();
+    });
+    root.querySelectorAll('[data-retire]').forEach((b) => b.onclick = () => {
+      const k = b.dataset.retire;
+      const raz = { category: 'all', favOnly: false, events: false, source: 'all', avoidRecent: true };
+      setPrefs({ [k]: raz[k] });
+      UI.haptic('select');
+      render();
     });
     const pb = root.querySelector('[data-place]');
-    if (pb) pb.onclick = placePicker;
-    const rb = root.querySelector('[data-rayon]');
-    if (rb) rb.onclick = ouvrirRayon;
+    if (pb) pb.onclick = () => placePicker();
+    root.querySelectorAll('[data-mood]').forEach((b) => b.onclick = () => {
+      UI.haptic('select');
+      ouvrirTirage({ mood: b.dataset.mood });
+    });
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => acts[b.dataset.act] && acts[b.dataset.act]());
-    brancherGlisseurs();
+  }
+
+  /* Le menu ⋯ : ce qui sert moins souvent que le tirage. Chaque
+     entrée s'ouvre par-dessus, et la flèche y ramène. */
+  function ouvrirMenu() {
+    const nbPlaces = Store.all('places').length;
+    const nbFaits = Store.history('activite', 200).filter((h) => h.payload && h.payload.fait).length;
+    const ligne = (act, ic, nom, sous) =>
+      '<button class="rowitem" data-m="' + act + '"><span class="ic">' + Icon(ic, 17) + '</span>' +
+      '<span class="tx"><b>' + nom + '</b><small>' + UI.esc(sous) + '</small></span>' +
+      '<span class="rt">' + Icon('next', 15) + '</span></button>';
+    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+      '<h2 style="font-size:22px;margin-bottom:12px">Idées</h2>' +
+      '<div class="list">' +
+        ligne('add', 'plus', 'Ajouter', 'Une activité ou une adresse à toi') +
+        ligne('adresses', 'pin', 'Mes adresses', nbPlaces ? nbPlaces + ' adresse' + (nbPlaces > 1 ? 's' : '') + ', toujours prioritaires' : 'Aucune pour l\'instant') +
+        ligne('history', 'clock', 'Historique', nbFaits ? nbFaits + ' sortie' + (nbFaits > 1 ? 's' : '') + ' et tes tirages' : 'Ce que la roue t\'a proposé') +
+        ligne('reglages', 'settings', 'Réglages du tirage', 'Favoris, déjà proposé, événements') +
+      '</div></div>', { onMount: (sh) => {
+        sh.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => acts[b.dataset.m]());
+      } });
   }
 
   const acts = {
-    roue: () => ouvrirRoue(),
-    mood: () => ouvrirMood(),
-    three: () => threeIdeas(),
+    tirage: () => ouvrirTirage(),
+    menu: () => ouvrirMenu(),
     add: () => ouvrirAjout(),
+    adresses: () => managePlaces(),
     history: () => showHistory(),
     reglages: () => ouvrirReglages(),
-    guide: () => App.go('#/m/city/' + prefs().city),
-    surprise: () => surprise(),
-    refreshEvents: () => { Events.clearCache(ctx.place.name); events = []; loadEvents(); }
+    refreshEvents: () => { Events.clearCache(ctx.place.name); events = []; return loadEvents(); }
   };
 
   /* ============================================================
@@ -1135,7 +1382,11 @@
 
   const etoile = (on) => '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 17) + '</span>';
 
-  function placePicker() {
+  /* `apres` remplace le redessin d'Activités quand la feuille est
+     ouverte depuis une autre page (la pastille Lieu d'Aujourd'hui) :
+     Activités n'y est pas montée et ne doit pas se dessiner. */
+  function placePicker(apres) {
+    const fini = typeof apres === 'function' ? apres : refreshCtx;
     const toutes = cities();
     const favs = villesFav();
     const recentes = villesRecentes();
@@ -1170,8 +1421,12 @@
     UI.openSheet(
       '<div class="mbody" style="padding-top:6px">' +
         '<h2 style="font-size:22px;margin-bottom:12px">Où es-tu ?</h2>' +
+        '<button class="rowitem act-distance" data-rayonp>' +
+          '<span class="ic">' + Icon('location', 17) + '</span>' +
+          '<span class="tx"><b>Distance</b><small>Jusqu\'où tu veux bien aller</small></span>' +
+          '<span class="rt">' + rayon() + ' km' + Icon('next', 14) + '</span></button>' +
         '<label class="search" style="box-shadow:var(--sh-inset)">' + Icon('search', 17) +
-          '<input data-q placeholder="Chercher" autocomplete="off"></label>' +
+          '<input data-q placeholder="Chercher une ville" autocomplete="off" aria-label="Chercher une ville"></label>' +
         '<div data-res>' +
           bloc('Mes favorites', listeFav.concat(favsHorsListe)) +
           bloc('Récemment', listeRecentes) +
@@ -1184,6 +1439,7 @@
       '</div>',
       { onMount: (sh) => {
           const q = sh.querySelector('[data-q]'), out = sh.querySelector('[data-res]');
+          sh.querySelector('[data-rayonp]').onclick = () => ouvrirRayon(typeof apres === 'function' ? apres : null);
 
           const brancher = (racine) => {
             racine.querySelectorAll('[data-fav]').forEach((b) => b.onclick = (e) => {
@@ -1194,12 +1450,17 @@
             racine.querySelectorAll('[data-c]').forEach((b) => b.onclick = async (e) => {
               if (e.target.closest('[data-fav]')) return;
               const id = b.dataset.c, nom = b.dataset.nom;
-              setPrefs({ city: id, category: 'all' });
-              const trouve = await Ctx.searchCity(nom);
-              if (trouve[0]) Ctx.setPlace(trouve[0]);
-              noterVisite(id, nom, trouve[0] || null);
+              /* Le lieu réel d'abord (Ctx.place) : la ville affichée en
+                 découle. On prend les coordonnées déjà connues, et on
+                 ne cherche en ligne qu'à défaut. */
+              const connue = (villesRecentes().find((v) => v.id === id && v.place && v.place.lat != null) || {}).place ||
+                VILLES_CONNUES[id] || (await Ctx.searchCity(nom))[0];
+              if (!connue) { UI.toast('Ville introuvable, vérifie ta connexion'); return; }
+              Ctx.setPlace(connue);
+              setPrefs({ category: 'all' });
+              noterVisite(id, nom, connue);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             });
           };
           brancher(out);
@@ -1218,7 +1479,7 @@
             const r = await Ctx.searchCity(v);
             if (!r.length) { out.innerHTML = '<p class="muted" style="font-size:13px">Aucune ville trouvée.</p>'; return; }
             out.innerHTML = '<div class="list">' + r.map((c, i) => {
-              const id = slug(c.name);
+              const id = citySlug(c.name);
               return '<div class="rowitem villeligne" data-i="' + i + '">' +
                 (global.MapPick && MapPick.vignette(c) || '<span class="ic">' + Icon('location', 17) + '</span>') +
                 '<span class="tx"><b>' + UI.esc(c.name) + '</b><small>' + UI.esc(c.label) + '</small></span>' +
@@ -1237,10 +1498,10 @@
               if (e.target.closest('[data-fav]')) return;
               const c = r[+b.dataset.i];
               Ctx.setPlace(c);
-              setPrefs({ city: slug(c.name), category: 'all' });
-              noterVisite(slug(c.name), c.name, c);
+              setPrefs({ category: 'all' });
+              noterVisite(citySlug(c.name), c.name, c);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             });
           }, 400);
 
@@ -1249,17 +1510,17 @@
             const choisi = await MapPick.pick(Ctx.place());
             if (!choisi) return;
             Ctx.setPlace(choisi);
-            setPrefs({ city: slug(choisi.name), category: 'all' });
-            noterVisite(slug(choisi.name), choisi.name, choisi);
-            await refreshCtx();
+            setPrefs({ category: 'all' });
+            noterVisite(citySlug(choisi.name), choisi.name, choisi);
+            await fini();
           };
           sh.querySelector('[data-locate]').onclick = async () => {
             try {
               const p = await Ctx.locate();
-              setPrefs({ city: slug(p.name), category: 'all' });
-              noterVisite(slug(p.name), p.name, p);
+              setPrefs({ category: 'all' });
+              noterVisite(citySlug(p.name), p.name, p);
               UI.closeSheet();
-              await refreshCtx();
+              await fini();
             } catch (e) { UI.toast(e.message); }
           };
         } }
@@ -1365,12 +1626,12 @@
     }));
 
     Cartes.ouvrir({
-      tete: Cartes.tete('Mes établissements',
+      tete: Cartes.tete('Mes adresses',
         liste.length ? liste.length + ' adresses à toi' : 'Aucune adresse pour l\'instant',
         ['#1F6E5A', '#3FAF8A'], 'lieu'),
       corps:
         (cartes.length ? Cartes.grille(cartes) :
-          UI.empty('pin', 'Aucun établissement', 'Ajoute tes adresses, ou garde celles que la roue te propose.')) +
+          UI.empty('pin', 'Aucune adresse', 'Ajoute les tiennes, ou garde celles que la roue ou le guide te proposent.')) +
         '<button class="btn primary block lg" style="margin-top:16px" data-add>' +
           Icon('plus', 17) + 'Ajouter une adresse</button>' +
         '<p class="aide">Les tiennes passent toujours avant celles trouvées par l\'IA.</p>',
@@ -1444,7 +1705,7 @@
     Store.add('places', {
       nom: r.nom, kind: (r.kind || 'autre').toLowerCase(), adresse: r.adresse,
       rating: Number(r.rating) || null, reviews: null, price: Number(r.price) || null,
-      city: prefs().city, source: 'user', lat: ctx.place.lat, lon: ctx.place.lon
+      city: prefs().city, source: 'user'
     });
     UI.toast('Ajouté'); render();
     managePlaces();
@@ -1474,15 +1735,33 @@
     return f ? f[0] : 'Autres';
   }
 
+  /* Les tirages (« tirage »), plus les anciennes lignes où chaque
+     tirage notait l'activité PUIS l'établissement : on fusionne
+     ces paires pour ne pas compter deux fois la même proposition. */
+  function lignesHistorique() {
+    const tirages = Store.history('tirage', 200);
+    const etabs = Store.history('etablissement', 200);
+    const acts = Store.history('activite', 200).filter((x) => !etabs.some((e) =>
+      e.payload && e.payload.act === x.payload.label && Math.abs(e.at - x.at) < 120e3));
+    /* Les sorties faites depuis une humeur (« On y va ») sont notées
+       sous « humeur » : elles comptent aussi. */
+    const humeurs = Store.history('humeur', 200);
+    return tirages.concat(acts, etabs, humeurs).sort((a, b) => b.at - a.at);
+  }
+
+  const estFait = (x) => (x.kind === 'activite' && x.payload && x.payload.fait) || x.kind === 'humeur';
+  function resumeHistorique(h) {
+    const f = h.filter(estFait).length, t = h.length - f;
+    return [f ? f + ' sortie' + (f > 1 ? 's' : '') : '', t ? t + ' tirage' + (t > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
+  }
+
   function showHistory() {
-    const h = Store.history('activite', 120)
-      .concat(Store.history('etablissement', 120))
-      .sort((a, b) => b.at - a.at);
+    const h = lignesHistorique();
 
     if (!h.length) {
       Cartes.ouvrir({
-        tete: Cartes.tete('Historique', 'Ce que la roue a déjà donné.', ['#6B5330', '#A98A55'], 'refaire'),
-        corps: UI.empty('clock', 'Rien encore', 'Lance la roue une première fois.')
+        tete: Cartes.tete('Historique', 'Tes sorties et tes tirages.', ['#6B5330', '#A98A55'], 'refaire'),
+        corps: UI.empty('clock', 'Rien encore', 'Touche « Trouve-moi une idée », puis « On y va » quand tu sors.')
       });
       return;
     }
@@ -1490,17 +1769,20 @@
     /* On range par famille en gardant l'ordre chronologique. */
     const paquets = {};
     h.forEach((x, i) => {
-      const nom = x.payload.label || '';
-      const kind = x.payload.kind || '';
-      const fam = x.kind === 'etablissement' ? 'Manger et boire' : familleDe(kind);
+      const pl = x.payload || {};
+      const venue = x.kind === 'tirage' ? pl.venue : null;
+      const nom = venue || pl.label || '';
+      const kind = pl.kind || '';
+      const fam = familleDe(kind);
       const act = Store.all('activities').find((a) => a.nom === nom);
-      const slugImg = x.kind === 'etablissement'
+      const slugImg = (x.kind === 'etablissement' || venue)
         ? (Vis.trouve(nom, 'activite') || (kind && Vis.KINDS[kind]) || 'lieu')
-        : (act ? Vis.activite(act) : Vis.activite({ nom: nom, kind: kind, category: x.payload.category }));
+        : (act ? Vis.activite(act) : Vis.activite({ nom: nom, kind: kind, category: pl.category }));
       (paquets[fam] = paquets[fam] || []).push({
         id: 'h' + i,
         titre: nom,
-        sous: UI.fmt.date(x.at),
+        sous: (venue && pl.label ? pl.label + ' · ' : '') + UI.fmt.date(x.at),
+        fait: (x.kind === 'activite' && !!pl.fait) || x.kind === 'humeur',
         img: Vis.src(slugImg),
         slug: slugImg,
         at: x.at
@@ -1515,7 +1797,7 @@
     }).join('');
 
     Cartes.ouvrir({
-      tete: Cartes.tete('Historique', h.length + ' sorties enregistrées', ['#6B5330', '#A98A55'], 'refaire'),
+      tete: Cartes.tete('Historique', resumeHistorique(h), ['#6B5330', '#A98A55'], 'refaire'),
       corps: corps,
       onCarte: (id) => {
         const tous = [].concat.apply([], Object.values(paquets));
@@ -1524,12 +1806,12 @@
         Cartes.empiler({
           tete: Cartes.tete(c.titre, c.sous, ['#6B5330', '#A98A55'], 'lieu'),
           corps: '<div class="histvis">' + Vis.html(c.slug) + '</div>' +
-            '<p class="mdesc" style="margin-top:14px">Fait le ' + UI.esc(UI.fmt.date(c.at)) + '.</p>' +
+            '<p class="mdesc" style="margin-top:14px">' + (c.fait ? 'Fait le ' : 'Proposé le ') + UI.esc(UI.fmt.date(c.at)) + '.</p>' +
             '<button class="btn primary block lg" style="margin-top:14px" data-refaire>' +
               Icon('refresh', 17) + 'Le refaire</button>',
           onMount: (sh) => {
             const b = sh.querySelector('[data-refaire]');
-            if (b) b.onclick = () => { UI.closeSheet(); ouvrirRoue(); };
+            if (b) b.onclick = () => { UI.closeSheet(); ouvrirTirage(); };
           }
         });
       }
@@ -1538,5 +1820,22 @@
 
 
   App.register('activities', { mount: mount });
-  global.Activities = { mount, surprise, threeIdeas };
+  /* Des le chargement : le guide et les bons plans lisent aussi le lieu. */
+  try { migrerVilleAncienne(); } catch (e) { /* rien a migrer */ }
+  /* La carte d'une idée précise, avec ses lieux et « On y va » :
+     pour la recherche globale. */
+  function ouvrir(id) {
+    const a = Store.find('activities', id);
+    if (!a) return;
+    UI.openSheet(teteSheet(a.nom, 'Une idée de sortie', ['#B4472C', '#E8804F'], 'cible') +
+      '<div class="mbody"><div data-result></div></div>',
+      { onMount: (sh) => onResult(a, sh.querySelector('[data-result]'), '', { pasDeLog: true }) });
+  }
+
+  global.Activities = {
+    mount, citySlug, lieu: placePicker, adresses: managePlaces, ouvrir, ficheLieu,
+    tirage: ouvrirTirage,
+    surprise: () => ouvrirTirage({ mode: 'surprise' }),
+    threeIdeas: () => ouvrirTirage({ mode: 'trois' })
+  };
 })(window);

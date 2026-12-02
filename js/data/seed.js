@@ -1,15 +1,15 @@
 /* ============================================================
-   EVER — Données de depart
-   Listes fournies par l'utilisateur. Elles sont copiees dans le
-   stockage a la première ouverture, puis lui appartiennent : il
-   peut tout ajouter, modifier, supprimer sans que la mise a jour
-   du code les ecrase.
+   EVER : données de départ
+   Listes fournies par l'utilisateur. Elles sont copiées dans le
+   stockage à la première ouverture, puis lui appartiennent : il
+   peut tout ajouter, modifier, supprimer sans que la mise à jour
+   du code les écrase.
    ============================================================ */
 (function (global) {
   'use strict';
 
   /* ---------- Activités ----------
-     kind sert àu moteur : tolerance de distance, météo, horaire.
+     kind sert au moteur : tolérance de distance, météo, horaire.
      seasons vide = toute l'année. */
   const A = (nom, kind, category, opts) => Object.assign({ nom: nom, kind: kind, category: category }, opts || {});
 
@@ -26,7 +26,7 @@
 
       A('Tennis', 'tennis', 'Sport', { outdoor: true, price: 2 }),
       A('Beach-volley', 'beach-volley', 'Sport', { seasons: ['printemps', 'ete'], outdoor: true, price: 0 }),
-      A('Velo', 'velo', 'Sport', { outdoor: true, price: 1 }),
+      A('Vélo', 'velo', 'Sport', { outdoor: true, price: 1 }),
       A('Rosalie', 'velo', 'Sport', { outdoor: true, price: 2 }),
       A('Char à voile', 'charavoile', 'Sport', { outdoor: true, price: 3 }),
       A('Équitation', 'equitation', 'Sport', { outdoor: true, price: 3 }),
@@ -42,12 +42,12 @@
       A('Mölkky', 'petanque', 'Fun', { outdoor: true, price: 0 }),
 
       A('Glace', 'glacier', 'Food', { price: 1 }),
-      A('Crepe', 'restaurant', 'Food', { price: 1 }),
+      A('Crêpe', 'restaurant', 'Food', { price: 1 }),
       A('Gaufre', 'restaurant', 'Food', { price: 1 }),
-      A('Cafe', 'cafe', 'Food', { price: 1 }),
+      A('Café', 'cafe', 'Food', { price: 1 }),
       A('Restaurant', 'restaurant', 'Food', { price: 3 }),
       A('Brunch', 'brunch', 'Food', { price: 2 }),
-      A('Apero', 'apero', 'Food', { price: 2 }),
+      A('Apéro', 'apero', 'Food', { price: 2 }),
       A('Bar', 'bar', 'Food', { price: 2 }),
 
       A("Galerie d'art", 'galerie', 'Culture', { outdoor: false, price: 1 }),
@@ -91,7 +91,7 @@
 
   /* ---------- Aliments ----------
      cat : salé | commander | sucré | boisson | alcool
-     Les intitules sont ceux fournis, sans reformulation. */
+     Les intitulés sont ceux fournis, sans reformulation. */
   const F = (nom, cat, note) => ({ nom: nom, cat: cat, note: note || '' });
 
   const FOODS = [
@@ -110,7 +110,7 @@
     F('Tomates séchées', 'sale'),
     F('Cacahuètes 3D', 'sale'),
     F('Brunch', 'sale'),
-    F('Asperge verte', 'sale', 'À ne pas proposer a la personne concernée.'),
+    F('Asperge verte', 'sale', 'À ne pas proposer à la personne concernée.'),
     F('Ribs BBQ miel', 'sale'),
     F('T-Bones', 'sale'),
     F('Barbecue', 'sale'),
@@ -147,7 +147,7 @@
     F('Milka Mini Suprême', 'sucre'),
     F('Mochi Royal', 'sucre'),
 
-    /* Boissons non alcoolisees */
+    /* Boissons non alcoolisées */
     F('Orangina Rouge', 'boisson'),
     F('Tourtel Twist', 'boisson'),
     F('Limonade', 'boisson'),
@@ -155,7 +155,7 @@
     F('Aller dans un café', 'boisson'),
     F('Jus Ruby-Breakfast', 'boisson'),
 
-    /* Boissons alcoolisees */
+    /* Boissons alcoolisées */
     F('Cocktails', 'alcool'),
     F('Sex on the Beach', 'alcool'),
     F('Caipirinha', 'alcool'),
@@ -229,6 +229,27 @@
     { id: 'or',      nom: 'Or',      min: 2200 },
     { id: 'platine', nom: 'Platine', min: 5000 }
   ];
+
+  /* ---------- Identifiants stables ----------
+     Sans id, chaque copie recevait un id au hasard : un deuxième
+     appareil, ou « Tout effacer » suivi d'une reconnexion, ajoutait
+     tout le jeu de départ une seconde fois au lieu de le fusionner.
+     Un id tiré du nom est le même partout. */
+  const slug = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const marquer = (liste, prefixe, suffixe) => {
+    const vus = new Set();
+    liste.forEach((x) => {
+      let id = prefixe + slug(x.nom);
+      if (vus.has(id)) id += '-' + suffixe(x);
+      vus.add(id);
+      x.id = id;
+    });
+  };
+  Object.keys(ACTIVITIES).forEach((ville) => marquer(ACTIVITIES[ville], 'seed:' + ville + ':', (x) => slug(x.kind)));
+  /* Deux « Sushi » existent (fait maison et à commander) : le
+     second prend sa catégorie en suffixe. */
+  marquer(FOODS, 'seed:food:', (x) => slug(x.cat));
 
   global.SEED = { ACTIVITIES, FOODS, FOOD_CATS, GIFT_CATS, MOODS, GARMENT_SLOTS, NUTRI_DEFAULTS, TIERS };
 })(window);

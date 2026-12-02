@@ -306,7 +306,7 @@
   const POUCE = (bas) => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' +
     (bas ? ' style="transform:rotate(180deg)"' : '') + '><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Z"/><path d="M7 10l4-7a2.5 2.5 0 0 1 3 2.6L13.5 9H19a2 2 0 0 1 2 2.3l-1.3 7.6A2.5 2.5 0 0 1 17.2 21H7"/></svg>';
 
-  let etat = { el: null, city: '', place: null, data: null, filtre: 'tout', onVille: null };
+  let etat = { el: null, city: '', place: null, data: null, filtre: 'tout', onVille: null, perime: false };
 
   function monter(el, city, place, onVille) {
     etat = { el: el, city: city, place: place, data: null, filtre: Store.get('bpFiltre', 'tout'), onVille: onVille };
@@ -316,11 +316,38 @@
     lancer(false);
   }
 
+  /* Plan B : la dernière sélection connue pour cette ville (celle
+     d'hier, d'un autre profil), affichée avec sa date. */
+  function dernierEnCache(city) {
+    const pre = 'ever.v1.s.bp:' + slug(city) + ':';
+    let best = null;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.indexOf(pre) !== 0) continue;
+        const v = JSON.parse(localStorage.getItem(k));
+        if (v && v.plans && v.plans.length && (!best || v.at > best.at)) best = v;
+      }
+    } catch (e) { /* stockage indisponible */ }
+    if (!best) return null;
+    /* Les événements passés depuis ne reviennent pas. */
+    const today = UI.day.today();
+    return Object.assign({}, best, { plans: best.plans.filter((p) => !p.fin || p.fin >= today) });
+  }
+
   async function lancer(force) {
     const el = etat.el;
+    const repli = () => {
+      const d = dernierEnCache(etat.city);
+      if (!d || !d.plans.length) return false;
+      etat.data = d; etat.perime = true;
+      dessiner();
+      return true;
+    };
     if (!AI.available()) {
-      el.innerHTML = cadre('<div class="bp-vide">' + Icon('key', 22) +
-        '<p>Les bons plans sont trouvés par l\'IA. Active-la dans Réglages.</p></div>');
+      if (repli()) return;
+      el.innerHTML = cadre('<div class="bp-vide">' + Icon('sparkle', 22) +
+        '<p>Les bons plans de la semaine sont cherchés par l\'IA, indisponible pour l\'instant. Ils reviendront tout seuls.</p></div>');
       return;
     }
     el.innerHTML = cadre('<div class="bp-attente">' +
@@ -330,11 +357,12 @@
     try {
       const d = await generer(etat.city, etat.place, force);
       if (etat !== moi) return;
-      etat.data = d;
+      etat.data = d; etat.perime = false;
       if (global.Game) Game.award('guide', 6);
       dessiner();
     } catch (e) {
       if (etat !== moi) return;
+      if (repli()) { UI.toast('Bons plans pas à jour : ' + AI.humanError(e)); return; }
       el.innerHTML = cadre('<div class="bp-vide">' + Icon('alert', 22) + '<p>' + UI.esc(AI.humanError(e)) + '</p>' +
         '<button class="btn sm" data-bp="retry">' + Icon('refresh', 15) + 'Réessayer</button></div>');
       lier();
@@ -380,7 +408,7 @@
     const g = gouts();
     const appris = g.total - (d.votesA || 0);
 
-    const outils = '<button class="tbtn" data-bp="profil" aria-label="Mon profil">' + Icon('user', 17) + '</button>';
+    const outils = '<button class="tbtn" data-bp="profil" aria-label="Affiner mes bons plans">' + Icon('filter', 17) + '</button>';
     const filtres = '<div class="chips bp-filtres">' + [['tout', 'Tout'], ['bon_plan', 'Bons plans'], ['evenement', 'Sorties']].map((f) =>
       '<button class="chip ' + (etat.filtre === f[0] ? 'on' : '') + '" data-filtre="' + f[0] + '">' + f[1] +
       ' <small>' + (f[0] === 'tout' ? tous.length : tous.filter((p) => p.type === f[0]).length) + '</small></button>').join('') + '</div>';
@@ -401,8 +429,9 @@
       : '';
 
     const pied = '<p class="bp-pied">' +
-      (d.cherche ? 'Trouvé sur le web par l\'IA le ' : 'Écrit par l\'IA le ') + UI.esc(UI.fmt.date(d.at)) +
-      '. Vérifie la source avant d\'y aller. ' +
+      (etat.perime ? 'Sélection du ' + UI.esc(UI.fmt.date(d.at)) + ', pas encore mise à jour. '
+        : (d.cherche ? 'Trouvé sur le web par l\'IA le ' : 'Écrit par l\'IA le ') + UI.esc(UI.fmt.date(d.at)) + '. ') +
+      'Vérifie la source avant d\'y aller. ' +
       '<button class="lien" data-bp="refresh">Actualiser</button></p>';
 
     etat.el.innerHTML = cadre(filtres + cartes + apprend + voisines + pied, outils);

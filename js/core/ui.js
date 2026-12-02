@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Boite a outils d'interface
+   EVER : Boite a outils d'interface
    Selecteurs, echappement, feuilles modales, toasts, haptique,
    formatage. Aucune dependance.
    ============================================================ */
@@ -18,20 +18,117 @@
   const attr = (s) => esc(s);
 
   /* --- Retour physique : vibration + son, délégués à Feedback --- */
+  /* Avant le premier toucher, le navigateur refuse la vibration et
+     l'écrit en erreur dans la console : une feuille ouverte toute
+     seule (la visite du premier lancement) n'en déclenche donc pas. */
+  const peutVibrer = () => !(navigator.userActivation && !navigator.userActivation.hasBeenActive);
   function haptic(kind) {
+    if (!peutVibrer()) return;
     if (global.Feedback) global.Feedback.fire(kind || 'light');
     else if ('vibrate' in navigator) { try { navigator.vibrate(8); } catch (e) {} }
   }
 
   /* --- Toast --- */
   let toastTimer = null;
-  function toast(msg, ms) {
+  let toastFin = null;     /* rappel « le délai est passé sans action » */
+  /* Un troisième argument facultatif ajoute une action au toast,
+     { label: 'Annuler', fn, expire }, et le laisse 5 s à l'écran.
+     `expire` est appelé si le toast disparaît sans qu'on ait
+     touché l'action (délai écoulé, ou remplacé par un autre). */
+  function toast(msg, ms, action) {
     const el = $('#toast');
     if (!el) return;
-    el.textContent = msg;
+    /* Le toast précédent cède sa place : son délai est réputé
+       écoulé, l'action qu'il proposait n'est plus possible. */
+    const fin = toastFin; toastFin = null;
+    if (fin) { try { fin(); } catch (e) { console.error(e); } }
+    el.textContent = '';
+    const t = document.createElement('span');
+    t.className = 'toast-tx';
+    t.textContent = msg;
+    el.appendChild(t);
+    el.classList.toggle('avec-action', !!action);
+    const duree = ms || (action ? 5000 : 1900);
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-act';
+      b.type = 'button';
+      b.textContent = action.label || 'Annuler';
+      b.onclick = () => {
+        toastFin = null;
+        el.classList.remove('on');
+        clearTimeout(toastTimer);
+        try { action.fn(); } catch (e) { console.error(e); }
+      };
+      el.appendChild(b);
+      /* Une petite jauge dit combien de temps il reste : un
+         élément neuf à chaque toast, donc l'animation repart. */
+      const j = document.createElement('i');
+      j.className = 'toast-jauge';
+      j.setAttribute('aria-hidden', 'true');
+      j.style.animationDuration = duree + 'ms';
+      el.appendChild(j);
+      toastFin = action.expire || null;
+    }
     el.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('on'), ms || 1900);
+    toastTimer = setTimeout(() => {
+      el.classList.remove('on');
+      const f = toastFin; toastFin = null;
+      if (f) { try { f(); } catch (e) { console.error(e); } }
+    }, duree);
+  }
+
+  /* ============================================================
+     Annuler : un filet de 5 secondes pour tous les modules
+
+     Une suppression (ou tout geste qu'on regrette dans la
+     seconde) se fait tout de suite, sans fenêtre de
+     confirmation, et un toast « Annuler » reste 5 s.
+
+       UI.annuler(message, defaire, opts)
+         message  ce qui vient d'arriver (« Repas supprimé ») ;
+         defaire  la fonction qui remet tout comme avant ;
+         opts     { label: 'Annuler', ms: 5000,
+                    apres: () => …  appelé si on n'a PAS annulé,
+                                    une fois le délai écoulé }.
+
+       UI.supprimer(collection, id, opts)
+         supprime l'objet (Store.del, donc la suppression se
+         propage à la synchro) et propose de le rendre. Rend
+         l'objet supprimé, ou null s'il n'existait pas.
+         opts { message, nom, apres(), rendu(objet) } :
+           message  le texte du toast (« Supprimé » par défaut,
+                    « « Nom » supprimé » si `nom` est donné) ;
+           rendu    appelé après un Annuler, pour redessiner.
+     ============================================================ */
+  function annuler(message, defaire, opts) {
+    opts = opts || {};
+    haptic('warn');
+    toast(message, opts.ms || 5000, {
+      label: opts.label || 'Annuler',
+      fn: () => {
+        try { defaire(); } finally { haptic('light'); }
+      },
+      expire: opts.apres || null
+    });
+  }
+
+  function supprimer(coll, id, opts) {
+    opts = opts || {};
+    const S = global.Store;
+    if (!S) return null;
+    const avant = S.find(coll, id);
+    if (!avant) return null;
+    S.del(coll, id);
+    const nom = opts.nom || '';
+    annuler(opts.message || (nom ? '« ' + String(nom).slice(0, 28) + ' » supprimé' : 'Supprimé'), () => {
+      /* La remise en place est une écriture neuve : elle gagne la
+         synchro contre la suppression, sur tous les appareils. */
+      S.put(coll, id, { _del: false });
+      if (opts.rendu) opts.rendu(S.find(coll, id));
+    }, { apres: opts.apres });
+    return avant;
   }
 
   /* ============================================================
@@ -49,19 +146,58 @@
      Le bouton retour du téléphone fait la même chose, et la touche
      Échap aussi.
      ============================================================ */
-  const sheetStack = [];
   const historique = [];   /* les écrans précédents, pour y revenir */
   let sautHistorique = false;
+  let fermeture = null;    /* onClose de l'écran affiché */
+  let retourPrevu = false; /* un history.back() est programmé */
+  let retourEnVol = false; /* history.back() lancé, popstate attendu */
+  let focusAvant = null;   /* rendu à la fermeture */
+
+  /* Appelle un rappel de fermeture sans laisser une erreur bloquer
+     la fermeture elle-même. */
+  function rappeler(cb) { if (cb) { try { cb(); } catch (e) { console.error(e); } } }
+
+  /* ============================================================
+     L'historique du navigateur
+
+     La première feuille ouverte ajoute une entrée (même adresse,
+     état { sheet: 1 }). Le bouton retour du téléphone consomme
+     cette entrée au lieu de changer de page : l'adresse ne bouge
+     pas, donc aucun changement de route.
+
+     Fermer depuis l'interface (croix, bouton) rend l'entrée avec
+     history.back(), au tour suivant : si un lien a navigué entre
+     temps (App.go la remplace), ou si une autre feuille s'est
+     ouverte, il n'y a plus rien à rendre.
+     ============================================================ */
+  const etatFeuille = () => !!(history.state && history.state.sheet);
+  /* Après un rechargement, l'entrée courante peut porter l'état
+     d'une feuille qui n'est plus ouverte. */
+  if (etatFeuille()) { try { history.replaceState(null, ''); } catch (e) {} }
 
   function openSheet(html, opts) {
     opts = opts || {};
     const ov = $('#ov'), sheet = $('#sheet');
+    const dejaOuverte = ov.classList.contains('on');
+
+    if (!dejaOuverte) {
+      focusAvant = document.activeElement;
+      /* Une fermeture vient d'être demandée mais son retour n'a pas
+         encore eu lieu : on réutilise l'entrée existante. */
+      if (etatFeuille()) retourPrevu = false;
+      else { try { history.pushState({ sheet: 1 }, ''); } catch (e) {} }
+    }
 
     /* On empile l'écran courant avant de le remplacer, sauf quand
-       c'est justement un retour qui redessine. */
-    if (!sautHistorique && ov.classList.contains('on') && sheet.innerHTML) {
-      historique.push({ html: sheet.innerHTML, remonter: sheet.__remonter || null });
-      if (historique.length > 12) historique.shift();
+       c'est justement un retour qui redessine, ou quand le nouvel
+       écran remplace l'ancien (attente de l'IA : on ne veut pas
+       revenir sur un sablier). */
+    if (!sautHistorique && dejaOuverte && sheet.innerHTML) {
+      if (opts.remplacer) rappeler(fermeture);
+      else {
+        historique.push({ html: sheet.innerHTML, remonter: sheet.__remonter || null, fermeture: fermeture });
+        if (historique.length > 12) rappeler(historique.shift().fermeture);
+      }
     }
 
     const peutRevenir = historique.length > 0 && !opts.racine;
@@ -81,12 +217,18 @@
     ov.classList.add('on');
     document.body.style.overflow = 'hidden';
     sheet.scrollTop = 0;
-    if (global.Feedback) global.Feedback.fire('sheetOpen');
-    sheetStack.push(opts.onClose || null);
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.tabIndex = -1;
+    if (global.Feedback && peutVibrer()) global.Feedback.fire('sheetOpen');
+    fermeture = opts.onClose || null;
     /* Le module peut fournir sa propre façon de se redessiner : on
        la rappelle au retour, ce qui rebranche ses évènements. */
     sheet.__remonter = opts.onMount || null;
     if (opts.onMount) opts.onMount(sheet);
+    /* Le focus entre dans la feuille (clavier, lecteur d'écran),
+       sur la feuille elle-même : pas de clavier qui surgit. */
+    if (!sheet.contains(document.activeElement)) { try { sheet.focus({ preventScroll: true }); } catch (e) {} }
     return sheet;
   }
 
@@ -127,6 +269,10 @@
     if (!historique.length) { closeSheet(); return; }
     const p = historique.pop();
     const sheet = $('#sheet');
+    /* L'écran qu'on quitte est fini : son rappel est appelé, et
+       celui de l'écran retrouvé redevient le rappel courant. */
+    rappeler(fermeture);
+    fermeture = p.fermeture || null;
     sautHistorique = true;
     sheet.innerHTML = p.html;
     sheet.classList.toggle('a-retour', historique.length > 0);
@@ -142,15 +288,33 @@
     haptic('tap');
   }
 
-  function closeSheet() {
+  /* `parRetour` : la fermeture vient du bouton retour du
+     téléphone, l'entrée d'historique est déjà consommée. */
+  function closeSheet(parRetour) {
     const ov = $('#ov');
     if (!ov || !ov.classList.contains('on')) return;
     ov.classList.remove('on');
     document.body.style.overflow = '';
+    if (global.Feedback && peutVibrer()) global.Feedback.fire('sheetClose');
+    /* Tous les écrans encore empilés se ferment avec elle : chacun
+       reçoit son rappel, du plus récent au plus ancien. Une invite
+       restée dessous ne reste plus jamais sans réponse. */
+    const cbs = [fermeture].concat(historique.map((h) => h.fermeture).reverse());
+    fermeture = null;
     historique.length = 0;
-    if (global.Feedback) global.Feedback.fire('sheetClose');
-    const cb = sheetStack.pop();
-    if (cb) cb();
+    cbs.forEach(rappeler);
+    if (global.Store) { try { Store.emit('sheet:fermee', true); } catch (e) {} }
+    if (focusAvant && focusAvant.isConnected && !ov.classList.contains('on')) {
+      try { focusAvant.focus({ preventScroll: true }); } catch (e) {}
+    }
+    focusAvant = null;
+    if (parRetour !== true && etatFeuille()) {
+      retourPrevu = true;
+      setTimeout(() => {
+        if (retourPrevu && etatFeuille() && !ov.classList.contains('on')) { retourEnVol = true; history.back(); }
+        retourPrevu = false;
+      }, 0);
+    }
   }
 
   /* --- Confirmation, remplace window.confirm pour rester dans la DA --- */
@@ -381,13 +545,13 @@
   /* --- Formatage --- */
   const nf = new Intl.NumberFormat('fr-FR');
   const fmt = {
-    n: (v, d) => (v == null || isNaN(v)) ? '—' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d == null ? 0 : d }).format(v),
-    g: (v) => (v == null || isNaN(v)) ? '—' : Math.round(v) + ' g',
-    kcal: (v) => (v == null || isNaN(v)) ? '—' : nf.format(Math.round(v)) + ' kcal',
-    pct: (v) => (v == null || isNaN(v)) ? '—' : Math.round(v) + ' %',
-    km: (v) => v == null ? '—' : (v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(1).replace('.', ',') + ' km'),
+    n: (v, d) => (v == null || isNaN(v)) ? '–' : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: d == null ? 0 : d }).format(v),
+    g: (v) => (v == null || isNaN(v)) ? '–' : Math.round(v) + ' g',
+    kcal: (v) => (v == null || isNaN(v)) ? '–' : nf.format(Math.round(v)) + ' kcal',
+    pct: (v) => (v == null || isNaN(v)) ? '–' : Math.round(v) + ' %',
+    km: (v) => v == null ? '–' : (v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(1).replace('.', ',') + ' km'),
     dur: (min) => {
-      if (min == null || isNaN(min)) return '—';
+      if (min == null || isNaN(min)) return '–';
       const h = Math.floor(min / 60), m = Math.round(min % 60);
       return h ? h + ' h ' + (m ? String(m).padStart(2, '0') : '') : m + ' min';
     },
@@ -618,7 +782,7 @@
   }
 
   global.UI = {
-    $, $$, esc, attr, haptic, toast, echecIA,
+    $, $$, esc, attr, haptic, toast, annuler, supprimer, echecIA,
     openSheet, closeSheet, backSheet, confirmSheet, promptSheet,
     hint, showHint, hideHint, grandeCarte,
     fmt, day, uid, clamp, debounce, sleep, download, copy,
@@ -655,9 +819,22 @@
      quitter la page : c'est ce que tout le monde attend. */
   global.addEventListener('popstate', () => {
     const ov = $('#ov');
-    if (ov && ov.classList.contains('on')) {
-      if ($('#sheet').classList.contains('a-retour')) backSheet();
-      else closeSheet();
+    /* C'est le retour que closeSheet a lancé lui-même. Si une
+       feuille s'est rouverte entre-temps, elle reprend une entrée. */
+    if (retourEnVol) {
+      retourEnVol = false;
+      if (ov && ov.classList.contains('on') && !etatFeuille()) { try { history.pushState({ sheet: 1 }, ''); } catch (e) {} }
+      return;
     }
+    if (!ov || !ov.classList.contains('on')) return;
+    /* On est revenu sur l'entrée d'une feuille (bouton Suivant du
+       navigateur, par exemple) : rien à fermer. */
+    if (etatFeuille()) return;
+    if ($('#sheet').classList.contains('a-retour')) {
+      backSheet();
+      /* La feuille reste ouverte : elle reprend une entrée pour le
+         prochain retour. */
+      try { history.pushState({ sheet: 1 }, ''); } catch (e) {}
+    } else closeSheet(true);
   });
 })(window);

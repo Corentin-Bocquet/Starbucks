@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Progression
+   EVER : Progression
 
    Volontairement discrete : ce n'est pas le sujet de l'app. Un
    compteur de points, cinq paliers, une serie de jours, quelques
@@ -105,6 +105,10 @@
       { id: 'roulette',  nom: 'Tourner 5 fois',     court: '5 tirages',
         icon: 'dice', art: 'de', ph: 'roue',
         value: w.roulette || 0, target: 5 },
+      /* Chaque « On y va » de Sortir compte une sortie. */
+      { id: 'sortir',    nom: 'Sortir 3 fois',      court: '3 sorties',
+        icon: 'activity', art: 'cible', ph: 'ic-sortir',
+        value: w.sortie || 0, target: 3 },
       { id: 'decouvrir', nom: 'Découvrir une ville', court: '1 ville',
         icon: 'map', art: 'carte', ph: 'boussole',
         value: w.guide || 0, target: 1 }

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Graphiques
+   EVER : Graphiques
 
    Les anciens etaient etires : dix fois plus larges que hauts, on
    n'y lisait rien. Et ils etaient empiles les uns sous les autres,

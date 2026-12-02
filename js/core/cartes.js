@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Cartes, carrousels et pile de pop-up
+   EVER : Cartes, carrousels et pile de pop-up
 
    Trois briques, une seule idee : on regarde, on touche, ca ouvre.
    Plus de listes de lignes grises avec une petite icone.

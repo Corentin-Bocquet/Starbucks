@@ -204,7 +204,7 @@
    le mode « écran » n'aurait plus rien derrière lui avec quoi se
    fondre. Le noir du fichier resterait un carré noir. */
 .lanceur .lic img { width: 100%; height: 100%; object-fit: contain; background: transparent; }
-html:not([data-theme="dark"]) .lanceur .lic img { mix-blend-mode: multiply; filter: saturate(1.1); }
+html[data-theme="light"] .lanceur .lic img { mix-blend-mode: multiply; filter: saturate(1.1); }
 .lanceur .fonte {
   position: absolute; left: 0; right: 0; bottom: 0; height: 58%; z-index: 1;
   background: linear-gradient(to top, color-mix(in srgb, var(--l2) 88%, transparent) 25%, transparent);
@@ -613,7 +613,7 @@ html:not([data-theme="dark"]) .lanceur .lic img { mix-blend-mode: multiply; filt
 /* La barre de recherche du codex, en verre, sans bandeau opaque. */
 :root[data-theme="dark"] .searchbar { background: transparent; border: 0; box-shadow: none; }
 :root[data-theme="dark"] .searchbar .search { height: 50px; }
-:root[data-theme="dark"] #codexBar .iconbtn { width: 50px; height: 50px; }
+:root[data-theme="dark"] #codexBar .iconbtn:not(.avecnom) { width: 50px; height: 50px; }
 
 /* Les choix de l'assistant : trois cartes de verre côte à côte. */
 :root[data-theme="dark"] .track { padding: 6px var(--gut) 10px; gap: 10px; }
@@ -705,13 +705,10 @@ html:not([data-theme="dark"]) .lanceur .lic img { mix-blend-mode: multiply; filt
 :root[data-theme="dark"] .nums .num b { font-size: 17px; }
 :root[data-theme="dark"] .steps li::marker { color: var(--muted); }
 
-/* Recherche du codex : la barre et ses boutons sur une ligne, les
-   tailles de gobelet dessous, comme sur la maquette. */
-:root[data-theme="dark"] #codexBar .searchrow { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Recherche du codex : la barre et « Ma cuisine / Mon bar » sur une
+   ligne (les tailles de gobelet vivent dans la fiche). */
+:root[data-theme="dark"] #codexBar .searchrow { display: flex; flex-wrap: nowrap; gap: 8px; }
 :root[data-theme="dark"] #codexBar .search { flex: 1 1 0; }
-:root[data-theme="dark"] #codexSizes { order: 5; flex: 1 0 100%; display: flex; }
-:root[data-theme="dark"] #codexSizes.hide { display: none; }
-:root[data-theme="dark"] #codexSizes button { flex: 1; }
 
 /* Les icônes de l'assistant : l'illustration claire dans un rond
    blanc, sans fondu (le rond est déjà blanc). */

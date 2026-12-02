@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Sport
+   EVER : Sport
 
    Ce que ce module permet :
      - consigner une séance de musculation, exercice par exercice,
@@ -21,7 +21,18 @@
   'use strict';
 
   let root = null;
+  let actif = false;      /* vrai tant que la page Sport est affichée */
+  let detacheLignes = null;
   let brouillon = null;   /* séance en cours de saisie */
+  /* Appelé après un enregistrement lancé depuis une autre page
+     (Santé), pour qu'elle se redessine. */
+  let apresEnregistrement = null;
+  function rafraichir() {
+    if (actif && root) render();
+    const f = apresEnregistrement;
+    apresEnregistrement = null;
+    if (f) { try { f(); } catch (e) { console.error(e); } }
+  }
 
   const seances = () => Store.all('seances');
   const poids = () => {
@@ -301,11 +312,16 @@
   const MUSCLES_BRAS = {
     avant: [
       ['delt-a', tranche(AXE_BRAS, 0, 0.22, 0.98)],
+      /* Le faisceau latéral, posé au sommet de l'épaule. Il ne se
+         peint que s'il a travaillé (troisième valeur), sinon il
+         masquerait la couleur du deltoïde avant. */
+      ['delt-m', tranche(AXE_BRAS, 0, 0.16, 0.55), true],
       ['bi',     tranche(AXE_BRAS, 0.20, 0.46, 0.80)],
       ['avb',    tranche(AXE_BRAS, 0.52, 0.80, 0.84)]
     ],
     arriere: [
       ['delt-p', tranche(AXE_BRAS, 0, 0.22, 0.98)],
+      ['delt-m', tranche(AXE_BRAS, 0, 0.16, 0.55), true],
       ['tri',    tranche(AXE_BRAS, 0.20, 0.46, 0.80)],
       ['avb',    tranche(AXE_BRAS, 0.52, 0.80, 0.84)]
     ]
@@ -369,9 +385,10 @@
     const u = 'c' + (++nCorps);
     const trait = ' stroke="var(--trait-corps)" stroke-width=".8" stroke-linejoin="round"';
 
-    const peindre = (paires) => paires.map(([m, d]) => {
+    const peindre = (paires) => paires.map(([m, d, surcouche]) => {
       const v = (scores[m] || 0) / (max || 1);
       const actif = v > 0.02;
+      if (surcouche && !actif) return '';
       return '<path d="' + d + '" fill="' + teinte(v) + '"' + trait +
         (actif ? ' filter="url(#' + u + 'r)"' : '') + '/>';
     }).join('');
@@ -529,7 +546,16 @@
      ============================================================ */
   function mount(el) {
     root = el;
+    actif = true;
     render();
+  }
+
+  /* Le routeur appelle unmount en quittant la page : on retire le
+     geste de balayage des lignes (écouteur posé sur document) et
+     on n'écrit plus dans une vue qui n'est plus la nôtre. */
+  function unmount() {
+    actif = false;
+    if (detacheLignes) { detacheLignes(); detacheLignes = null; }
   }
 
   /* Le jour affiche. Sans lui, une seance oubliee hier soir etait
@@ -548,6 +574,7 @@
       '</div>' +
       (j.seances ? jourBlock(j) : videDuJour()) +
       enteteBlock(s7) +
+      chargeBlock() +
       carteDuCorps(7) +
       historiqueBlock() +
       '</div>';
@@ -570,11 +597,11 @@
   /* Un jour sans rien n'est pas une erreur : c'est un jour de repos
      ou un oubli. On le dit, et on propose de le remplir. */
   function videDuJour() {
+    /* Une ligne suffit : la barre de jour dit déjà « Aucune séance »,
+       un grand état vide repoussait la semaine sous le pli. */
     const passe = leJour !== UI.day.today();
-    return '<div class="section">' +
-      UI.empty('dumbbell', passe ? 'Rien noté ce jour-là' : 'Rien encore aujourd\'hui',
-        passe ? 'Tu peux toujours l\'ajouter, les boutons au-dessus enregistrent sur ce jour.'
-              : 'Une séance de muscu ou un sport, les deux boutons au-dessus.') + '</div>';
+    return '<p class="sport-vide">' + (passe ? 'Rien noté ce jour-là : les deux boutons enregistrent sur ce jour.'
+      : 'Rien encore aujourd\'hui.') + '</p>';
   }
 
   function enteteBlock(s7) {
@@ -588,6 +615,68 @@
         '</div>' +
         '<p class="muted" style="font-size:12.5px;margin-top:12px">Sur les sept derniers jours.</p>' +
       '</div></div>';
+  }
+
+  /* ============================================================
+     La charge d'entraînement
+
+     Elle vivait dans l'ancien bilan de Santé et s'était perdue en
+     phase 3 : sa place est ici, à côté des séances. On compare les
+     7 derniers jours à la moyenne des 4 dernières semaines (ratio
+     aigu sur chronique). Entre 80 et 130 %, on progresse sans
+     à-coup ; au-delà de 150 %, le risque de blessure grimpe ; sous
+     80 %, la forme redescend. Repère sportif, pas un avis médical.
+
+     La mesure : les calories actives de la montre quand on en a au
+     moins 14 jours sur 28, sinon les minutes des séances notées.
+     ============================================================ */
+  function charge() {
+    const auj = UI.day.today();
+    const jours = [];
+    for (let i = 27; i >= 0; i--) jours.push(UI.day.add(auj, -i));
+    const sante = global.Health ? Health.lastDays(28) : [];
+    const actifs = sante.filter((d) => Number(d.active) > 0);
+    let parJour, unite;
+    if (actifs.length >= 14) {
+      const m = {}; sante.forEach((d) => { m[d.day] = Number(d.active) || 0; });
+      parJour = jours.map((k) => m[k] || 0); unite = 'kcal actives';
+    } else {
+      const m = {}; seances().forEach((x) => { m[x.day] = (m[x.day] || 0) + (Number(x.minutes) || 0); });
+      parJour = jours.map((k) => m[k] || 0); unite = 'minutes de séance';
+      /* Trop peu d'historique : pas de ratio qui ne voudrait rien dire. */
+      const avant = jours.slice(0, 21).filter((k) => m[k] > 0).length;
+      if (avant < 3) return { vide: true, avant: avant };
+    }
+    const a7 = parJour.slice(-7).reduce((a, b) => a + b, 0);
+    const c = parJour.reduce((a, b) => a + b, 0) / 4;
+    if (!(c > 0)) return { vide: true, avant: 0 };
+    const r = a7 / c;
+    return { r: r, a7: a7, c: c, unite: unite };
+  }
+  function chargeBlock() {
+    const ch = charge();
+    if (ch.vide) {
+      return '<div class="section" style="padding-top:12px"><div class="panel charge vide">' +
+        '<b>Charge d\'entraînement</b><small>Note au moins 3 séances sur trois semaines : EVER comparera ta semaine à ton habitude.</small></div></div>';
+    }
+    const pct = Math.round(ch.r * 100);
+    const zone = ch.r > 1.5 ? 'haute' : ch.r > 1.3 ? 'monte' : ch.r < 0.8 ? 'basse' : 'ok';
+    const TXT = {
+      haute: ['Beaucoup plus que d\'habitude', 'Lève le pied deux jours : c\'est quand on en fait trop d\'un coup qu\'on se blesse.'],
+      monte: ['Un peu plus que d\'habitude', 'Ça monte vite : garde une journée calme cette semaine.'],
+      basse: ['Moins que d\'habitude', 'La forme redescend vite : remets une séance, même courte.'],
+      ok: ['Dans ta zone', 'Tu progresses sans à-coup. Rien à changer.']
+    };
+    /* La jauge va de 0 à 200 % ; la bande claire marque 80 à 130 %. */
+    const pos = Math.max(0, Math.min(100, pct / 2));
+    return '<div class="section" style="padding-top:12px"><div class="panel charge" data-zone="' + zone + '">' +
+      '<div class="row-between"><b>Charge d\'entraînement</b><span class="tabnum chpct">' + pct + ' %</span></div>' +
+      '<small class="chsous">' + UI.esc(TXT[zone][0]) + ' · 7 jours comparés à tes 4 dernières semaines</small>' +
+      '<div class="chjauge" role="img" aria-label="' + pct + ' % de ta semaine habituelle"><i class="zone"></i><b style="left:' + pos.toFixed(1) + '%"></b></div>' +
+      '<div class="chreperes"><span style="left:40%">80 %</span><span style="left:65%">130 %</span></div>' +
+      '<p class="chconseil">' + UI.esc(TXT[zone][1]) + '</p>' +
+      '<p class="chpied">Mesuré en ' + UI.esc(ch.unite) + '. Repère sportif, pas un avis médical.</p>' +
+    '</div></div>';
   }
 
   function jourBlock(j) {
@@ -674,17 +763,23 @@
       if (e.target.closest('[data-glisse]')) return;
       voirSeance(b.dataset.seance);
     });
-    if (global.Gestes) Gestes.activer(root, (action) => {
+    if (global.Gestes) detacheLignes = Gestes.activer(root, (action) => {
       const [quoi, id] = action.split(':');
-      if (quoi === 'del') { Store.del('seances', id); UI.haptic('warning'); render(); }
-    });
+      if (quoi === 'del') retirerSeance(id);
+    }) || null;
   }
 
   /* ============================================================
      Saisie d'une séance de musculation
      ============================================================ */
-  function nouvelleSeance() {
-    brouillon = { type: 'muscu', nom: 'Musculation', day: leJour, minutes: 60, series: [] };
+  /* `day` : le jour affiché par la page qui appelle (Santé a sa
+     propre barre de jour). Sans lui, la séance partait sur le jour
+     de la page Sport, souvent aujourd'hui. `apres` : de quoi
+     redessiner cette page une fois la séance enregistrée. */
+  function nouvelleSeance(day, apres) {
+    apresEnregistrement = typeof apres === 'function' ? apres : null;
+    const j = (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) ? day : leJour;
+    brouillon = { type: 'muscu', nom: 'Musculation', day: j, minutes: 60, series: [] };
     ecranSeance();
   }
 
@@ -932,7 +1027,7 @@
     brouillon = null;
     UI.closeSheet(); UI.haptic('success');
     UI.toast('Séance enregistrée · ' + calc.kcal + ' kcal');
-    render();
+    rafraichir();
   }
 
   /* ============================================================
@@ -951,7 +1046,9 @@
     ph: sp.nom, type: 'sport'
   });
 
-  function choisirSport() {
+  function choisirSport(day, apres) {
+    apresEnregistrement = typeof apres === 'function' ? apres : null;
+    const jourChoisi = (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) ? day : leJour;
     const fams = SPORT.familles();
 
     const parFamille = () => fams.map((f) => {
@@ -967,12 +1064,12 @@
         '<label class="search" style="box-shadow:var(--sh-inset);margin-bottom:6px">' + Icon('search', 17) +
           '<input type="search" data-q placeholder="Volley, natation, boxe…" autocomplete="off"></label>' +
         '<div data-res>' + parFamille() + '</div>',
-      onCarte: (id) => { UI.closeSheet(); saisirSport(id); },
+      onCarte: (id) => { UI.closeSheet(); saisirSport(id, jourChoisi); },
       onMount: (sh) => {
         const q = sh.querySelector('[data-q]'), out = sh.querySelector('[data-res]');
         const rebrancher = () => {
           out.querySelectorAll('[data-kart]').forEach((b) => b.onclick = () => {
-            UI.closeSheet(); saisirSport(b.dataset.kart);
+            UI.closeSheet(); saisirSport(b.dataset.kart, jourChoisi);
           });
           if (global.Stock) Stock.peupler(out);
         };
@@ -991,19 +1088,20 @@
   }
 
 
-  async function saisirSport(id) {
+  async function saisirSport(id, day) {
     const s = SPORT.sport(id);
     if (!s) return;
     const p = poids();
+    const jourDefaut = day || leJour;
+    const choixJours = [0, 1, 2, 3, 4, 5, 6].map((n) => UI.day.add(UI.day.today(), -n));
+    /* Un jour plus ancien que la semaine reste proposé. */
+    if (choixJours.indexOf(jourDefaut) < 0) choixJours.push(jourDefaut);
     const r = await UI.promptSheet(s.nom, [
       { name: 'minutes', label: 'Durée (minutes)', type: 'number', inputmode: 'numeric', value: 45 },
       { name: 'intensite', label: 'Intensité', type: 'select', value: 'normale',
         options: SPORT.INTENSITES.map((i) => ({ v: i.id, n: i.nom })) },
-      { name: 'jour', label: 'Quand', type: 'select', value: leJour,
-        options: [0, 1, 2, 3, 4, 5, 6].map((n) => {
-          const d = UI.day.add(UI.day.today(), -n);
-          return { v: d, n: UI.day.label(d) };
-        }) }
+      { name: 'jour', label: 'Quand', type: 'select', value: jourDefaut,
+        options: choixJours.map((d) => ({ v: d, n: UI.day.label(d) })) }
     ], 'Enregistrer');
     if (!r) return;
 
@@ -1020,12 +1118,21 @@
     if (global.Game) Game.award('seance', 15);
     UI.haptic('success');
     UI.toast(s.nom + ' · ' + kcal + ' kcal');
-    render();
+    rafraichir();
   }
 
   /* ============================================================
      Détail d'une séance
      ============================================================ */
+  /* Retirer une séance : tout de suite, avec 5 s pour Annuler. */
+  function retirerSeance(id) {
+    const s = Store.find('seances', id);
+    if (!s) return;
+    const refaire = () => { if (actif && root) render(); };
+    UI.supprimer('seances', id, { message: (s.nom || 'Séance') + ' retirée', rendu: refaire });
+    refaire();
+  }
+
   function voirSeance(id) {
     const s = Store.find('seances', id);
     if (!s) return;
@@ -1038,15 +1145,13 @@
           '<div class="num"><b>' + UI.fmt.n(s.kcal) + '</b><span>kcal</span></div>' +
           '<div class="num"><b>' + UI.fmt.n(s.minutes) + '</b><span>minutes</span></div>' +
           '<div class="num"><b>' + (s.type === 'muscu' ? (s.series || []).length : s.met) + '</b><span>' + (s.type === 'muscu' ? 'séries' : 'MET') + '</span></div>' +
-          '<div class="num"><b>' + (s.tonnage ? (s.tonnage >= 1000 ? (s.tonnage / 1000).toFixed(1) + ' t' : UI.fmt.n(s.tonnage) + ' kg') : '—') + '</b><span>soulevé</span></div>' +
+          '<div class="num"><b>' + (s.tonnage ? (s.tonnage >= 1000 ? (s.tonnage / 1000).toFixed(1) + ' t' : UI.fmt.n(s.tonnage) + ' kg') : '–') + '</b><span>soulevé</span></div>' +
         '</div>' +
         detail +
         '<button class="btn danger block" style="margin-top:18px" data-del>' + Icon('trash', 16) + 'Supprimer</button>' +
       '</div>',
       { onMount: (sh) => {
-          sh.querySelector('[data-del]').onclick = () => {
-            Store.del('seances', id); UI.closeSheet(); UI.haptic('warning'); render();
-          };
+          sh.querySelector('[data-del]').onclick = () => { UI.closeSheet(); retirerSeance(id); };
         } }
     );
   }
@@ -1073,6 +1178,6 @@
       '</p>';
   }
 
-  global.Sport = { mount, duJour, semaine, carteDuCorps, seances, nouvelleSeance, choisirSport, _silhouette: silhouette };
-  App.register('sport', { mount: mount });
+  global.Sport = { mount, duJour, semaine, charge, carteDuCorps, seances, nouvelleSeance, choisirSport, _silhouette: silhouette };
+  App.register('sport', { mount: mount, unmount: unmount });
 })(window);

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Supabase : comptes et synchronisation
+   EVER : Supabase : comptes et synchronisation
 
    La bibliotheque supabase-js n'est chargee que si un projet est
    configuré. Sans configuration, l'application reste 100 % locale
@@ -61,18 +61,46 @@
       });
       const { data } = await client.auth.getSession();
       session = data ? data.session : null;
-      client.auth.onAuthStateChange((_evt, s) => {
+      client.auth.onAuthStateChange((evt, s) => {
+        const avant = session && session.user ? session.user.id : null;
         session = s;
+        /* supabase-js émet INITIAL_SESSION à l'abonnement, puis
+           TOKEN_REFRESHED toutes les heures : ni l'un ni l'autre ne
+           change de compte, on ne resynchronise pas pour eux. */
+        if (evt === 'INITIAL_SESSION' || evt === 'TOKEN_REFRESHED') return;
+        const apres = s && s.user ? s.user.id : null;
+        if (evt === 'SIGNED_IN' && apres === avant && synchroPour === apres) return;
         Store.emit('auth', s ? s.user : null);
-        if (s) { Store.pull().then(() => Store.push()); }
+        if (evt === 'SIGNED_OUT' || !s) { synchroPour = null; return; }
+        if (evt === 'SIGNED_IN') sync();
       });
       Store.emit('auth', user());
-      if (session) { await Store.pull(); await Store.push(); }
+      if (session) await sync();
       return true;
     } catch (e) {
       console.warn('[EVER] Supabase indisponible :', e.message);
       return false;
     }
+  }
+
+  /* ---------- Une seule synchro à la fois ----------
+     Démarrage, connexion, et l'écran de connexion lui-même
+     demandaient chacun pull puis push : trois allers-retours pour
+     rien. On les fusionne, une fois par compte et par session. */
+  let synchroPour = null;
+  let synchroEnCours = null;
+  function sync() {
+    if (!ready()) return Promise.resolve(false);
+    const id = user().id;
+    if (synchroEnCours) return synchroEnCours;
+    if (synchroPour === id) return Promise.resolve(true);
+    synchroPour = id;
+    synchroEnCours = (async () => {
+      try { await Store.pull(); await Store.push(); return true; }
+      catch (e) { synchroPour = null; return false; }
+      finally { synchroEnCours = null; }
+    })();
+    return synchroEnCours;
   }
 
   /* ---------- Authentification ---------- */
@@ -108,6 +136,7 @@
     if (!client) return;
     await client.auth.signOut();
     session = null;
+    synchroPour = null;
     Store.emit('auth', null);
   }
 
@@ -180,12 +209,13 @@
   }
   async function joinSharedList(shareCode) {
     if (!ready()) throw new Error('Connecté-toi pour rejoindre une liste');
-    const { data: list, error } = await client.from('shared_lists').select('*').eq('share_code', shareCode.toUpperCase()).maybeSingle();
+    /* Avant d'être membre, la liste est invisible : la fonction
+       ever.join_list la cherche par code et nous inscrit avec la
+       permission choisie par son propriétaire. */
+    const { data, error } = await client.rpc('join_list', { code: String(shareCode || '').trim().toUpperCase() });
     if (error) throw error;
+    const list = Array.isArray(data) ? data[0] : data;
     if (!list) throw new Error('Aucune liste avec ce code');
-    const { error: e2 } = await client.from('list_members')
-      .upsert({ list_id: list.id, user_id: user().id, permission: list.default_permission }, { onConflict: 'list_id,user_id' });
-    if (e2) throw e2;
     return list;
   }
   async function myLists() {
@@ -234,8 +264,12 @@
     const row = { owner_id: user().id, name: nom || 'Ma ligue', kind: 'ligue', share_code: code(), default_permission: 'edit' };
     const { data, error } = await client.from('shared_lists').insert(row).select().single();
     if (error) throw error;
-    await client.from('list_members').upsert(
-      { list_id: data.id, user_id: user().id, permission: 'edit' }, { onConflict: 'list_id,user_id' });
+    /* Le propriétaire s'inscrit sur sa propre ligue (policy
+       ever_members_owner_join). Même si ça échoue, la base le
+       compte comme membre : la ligue reste utilisable. */
+    const { error: e2 } = await client.from('list_members').upsert(
+      { list_id: data.id, user_id: user().id, permission: 'edit' }, { onConflict: 'list_id,user_id', ignoreDuplicates: true });
+    if (e2) console.warn('[EVER] inscription à sa ligue', e2);
     return data;
   }
 
@@ -290,7 +324,7 @@
   }
 
   global.Cloud = {
-    init, configured, ready, user, client: () => client,
+    init, configured, ready, user, client: () => client, sync,
     signUp, signIn, signInMagic, resetPassword, signOut,
     putSettings, putCollection, getAll,
     createSharedList, joinSharedList, myLists, listItems, addListItem, removeListItem, leaveList,

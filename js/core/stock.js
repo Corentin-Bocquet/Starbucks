@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Photothèque libre
+   EVER : Photothèque libre
 
    Le problème : l'application nomme des centaines de choses (un
    kebab, un musée, une balade en bord de mer) et chacune mérite

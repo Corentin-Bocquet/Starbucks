@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Statistiques et progression
+   EVER : Statistiques et progression
    Une page de lecture, pas de saisie : ce que l'app sait de toi,
    résumé honnetement.
    ============================================================ */
@@ -27,9 +27,11 @@
       medaillier(r) +
       ligueBlock() +
 
-      '<div class="stats" style="margin-top:12px">' +
+      /* Quatre tuiles sur une ligne : la quatrième ne reste plus
+         seule sur la suivante. */
+      '<div class="stats quatre" style="margin-top:12px">' +
         tile('Série', (g.streak || 0) + ' j', 'flame') +
-        tile('Repas notés', String(Store.all('meals').length), 'fork') +
+        tile('Repas', String(Store.all('meals').length), 'fork') +
         tile('Séances', String(Store.all('seances').length), 'dumbbell') +
         tile('Favoris', String(Store.get('favs', []).length + Store.get('codexFav', []).length), 'star') +
       '</div>' +
@@ -78,10 +80,12 @@
 
       /* L'historique prenait le tiers de la page. C'est maintenant
          une carte qui ouvre le detail. */
-      '<div class="section">' + Cartes.grille([
-        { id: '__histo', titre: 'Mon historique', sous: 'Tout ce que j\'ai fait', ph: 'historique', type: 'icone' },
-        { id: '__ligue', titre: 'Ma ligue', sous: 'Le classement entre amis', ph: 'connue', type: 'icone' }
-      ]) + '</div>' +
+      /* « Ma ligue » répétait la carte de ligue du haut : il ne reste
+         que l'historique, en ligne de verre. */
+      '<div class="section"><button class="panel ligne-histo" data-kart="__histo">' +
+        '<span class="auj-ic">' + Icon('clock', 20) + '</span>' +
+        '<span class="tx"><b>Mon historique</b><small>Tout ce que j\'ai fait, jour par jour</small></span>' +
+        '<span class="auj-chev">' + Icon('next', 16) + '</span></button></div>' +
 
       '<div class="section"><p class="muted" style="font-size:11.5px;line-height:1.55">' +
       'Les points ne servent à rien d\'autre qu\'à se situer. Aucune fonctionnalité n\'est verrouillée derrière un palier, ' +
@@ -318,8 +322,16 @@
   function cupsBlock() {
     if (!global.Mood) return '';
     const b = Mood.balance(7);
-    const jours = Mood.joursSansLien();
-    const vides = Object.keys(b).filter((m) => b[m] === 0);
+    /* Le compteur ne connaît que ce qui est noté dans l'appli : sans
+       aucune humeur ni activité notée depuis 7 jours, il accuserait
+       à tort. On ne l'affiche alors pas. */
+    const cut = Date.now() - 7 * 86400e3;
+    /* Seuls les moments vécus comptent ('humeur' via Mood.logFait,
+       'activite') : un tirage ('tirage', 'humeur-tire') n'est qu'une
+       proposition et ne remplit ni ne vide aucune source. */
+    const noteRecemment = ['humeur', 'activite'].some((k) => Store.history(k, 400).some((h) => (h.at || 0) >= cut));
+    const jours = noteRecemment ? Mood.joursSansLien() : null;
+    const vides = noteRecemment ? Object.keys(b).filter((m) => b[m] === 0) : [];
 
     const cartes = Object.keys(MOODS.MOLECULES).map((m) => {
       const mol = MOODS.MOLECULES[m], v = Math.round(b[m]);
@@ -358,8 +370,10 @@
   /* La fiche d'un objectif : ou en est-on, et le bouton qui envoie
      le remplir plutot que de le contempler. */
   const OU = {
-    journal: ['#/m/foods', 'Ouvrir l\'alimentation'],
-    analyse: ['#/m/foods', 'Analyser ma journée'],
+    /* `food` est le journal (Alimentation) ; `foods` est Délices,
+       la roulette. */
+    journal: ['#/food', 'Ouvrir l\'alimentation'],
+    analyse: ['#/food', 'Analyser ma journée'],
     bouger: ['#/health', 'Voir ma santé'],
     seance: ['#/m/sport', 'Ajouter une séance'],
     roulette: ['#/activities', 'Tourner la roue'],
@@ -450,12 +464,14 @@
   const LABELS = {
     activite: 'Activités', etablissement: 'Adresses', aliment: 'Délices',
     cadeau: 'Cadeaux', media: 'Films et séries', meal: 'Repas',
-    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Recettes'
+    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Fiches de Manger',
+    tirage: 'Idées tirées', 'humeur-tire': 'Humeurs proposées', humeur: 'Moments vécus'
   };
   const PHOTO_FAM = {
     activite: 'activite', etablissement: 'restaurant', aliment: 'grocery shelf food',
     cadeau: 'gift wrapped present', media: 'cinema seats screen', meal: 'plate of food',
-    tenue: 'clothing rack', calendrier: 'calendar planning', 'codex-open': 'cuisine'
+    tenue: 'clothing rack', calendrier: 'calendar planning', 'codex-open': 'cuisine',
+    tirage: 'activite', 'humeur-tire': 'friends outdoors', humeur: 'friends outdoors'
   };
 
   function ouvrirHistorique() {
@@ -486,8 +502,6 @@
     });
   }
 
-  const iconFor = (k) => ({ activite: 'activity', etablissement: 'pin', aliment: 'fork', cadeau: 'gift',
-    media: 'film', meal: 'plate', tenue: 'shirt', calendrier: 'calendar', 'codex-open': 'coffee' })[k] || 'clock';
 
   App.register('stats', { mount: mount });
   global.Stats = { mount };

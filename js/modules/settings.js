@@ -1,19 +1,34 @@
 /* ============================================================
-   EVER — Réglages
+   EVER : Réglages
    ============================================================ */
 (function (global) {
   'use strict';
 
-  let root = null, focus = null;
+  let root = null, focus = null, avanceOuvert = false;
+
+  /* Moi range chaque section sur sa propre ligne : la route
+     #/moi/reglages/<section> n'affiche donc QUE cette section, avec
+     son nom dans la barre du haut. #/moi/reglages seule montre tout. */
+  const TITRES = {
+    compte: 'Compte', ia: 'Intelligence artificielle', brief: 'Brief du jour', objectifs: 'Objectifs',
+    nutrition: 'Importer et exporter', apparence: 'Apparence', donnees: 'Mes données', apropos: 'À propos'
+  };
 
   function mount(el, rest) {
     root = el;
-    focus = rest && rest[0];
+    focus = rest && TITRES[rest[0]] ? rest[0] : null;
     render();
-    if (focus) {
-      const t = root.querySelector('[data-sec="' + focus + '"]');
-      if (t) setTimeout(() => t.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
-    }
+  }
+
+  function filtrer() {
+    if (!focus) return;
+    const garde = root.querySelector('[data-sec="' + focus + '"]');
+    if (!garde) return;
+    root.querySelectorAll('[data-sec]').forEach((x) => { if (x !== garde) x.remove(); });
+    garde.classList.add('seule');
+    const tete = garde.querySelector(':scope > .sechead');
+    if (tete) tete.remove();
+    if (global.App && App.setTitle) App.setTitle(TITRES[focus]);
   }
 
   function render() {
@@ -31,21 +46,21 @@
                 '<span class="tx"><b>' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || 'Connecté') + '</b>' +
                 '<small>' + UI.esc(u.email) + '</small></span>' +
                 '<span class="rt">' + (Store.get('avatar', null) || Store.get('avatarUrl', null) ? 'Changer' : 'Ajouter une photo') + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="pseudo">' + art3d('personne') +
+              '<button class="rowitem" data-act="pseudo">' + ico('user') +
                 '<span class="tx"><b>Pseudo</b></span>' +
-                '<span class="rt">' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || '—') + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="sync">' + art3d('sync') +
+                '<span class="rt">' + UI.esc((u.user_metadata && u.user_metadata.pseudo) || '–') + Icon('next', 15) + '</span></button>' +
+              '<button class="rowitem" data-act="sync">' + ico('sync') +
                 '<span class="tx"><b>Synchroniser maintenant</b><small>' + lastSync() + '</small></span>' +
                 '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-              '<button class="rowitem" data-act="signout">' + art3d('sortie') +
+              '<button class="rowitem" data-act="signout">' + ico('logout') +
                 '<span class="tx"><b>Se déconnecter</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
             '</div>'
           : Cloud.configured()
             ? '<div class="list">' +
-                '<button class="rowitem" data-act="login">' + art3d('cle') +
+                '<button class="rowitem" data-act="login">' + ico('key') +
                   '<span class="tx"><b>Se connecter</b><small>Retrouver ses données partout</small></span>' +
                   '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-                '<button class="rowitem" data-act="signup">' + art3d('personne') +
+                '<button class="rowitem" data-act="signup">' + ico('user') +
                   '<span class="tx"><b>Créer un compte</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
               '</div>'
             : '<div class="banner" style="margin-bottom:10px">' + Icon('info', 18) +
@@ -57,34 +72,25 @@
           'aucune table n\'est partagée, seul le compte l\'est.</p>' : '') +
       '</div>' +
 
-      /* ---- IA ---- */
+      /* ---- IA ----
+         En surface, une seule ligne d'état : un nouveau venu n'a rien
+         à régler, le serveur EVER fait marcher l'IA. Les clés, le test,
+         le journal et le cache attendent dans « Avancé ». */
       '<div class="section" data-sec="ia">' +
         '<div class="sechead"><h2 style="font-size:16px">Intelligence artificielle</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="gemini"><span class="ic marque">' + Icon.marque('gemini', 21) + '</span>' +
-            '<span class="tx"><b>Clé Gemini</b><small>' + (Store.get('geminiKey', '') ? 'Configurée · ' + mask(Store.get('geminiKey', '')) : 'Non configurée') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="tmdb">' + art3d('clap') +
-            '<span class="tx"><b>Clé TMDB</b><small>' + (Store.get('tmdbKey', '') ? 'Configurée' : 'Facultative, pour les affiches de films') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="google"><span class="ic marque">' + Icon.marque('gcal', 21) + '</span>' +
-            '<span class="tx"><b>Google Agenda</b><small>' + (Store.get('googleClientId', '') ? 'Configuré' : 'Sans cela, les événements passent par un fichier .ics') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '<div class="rowitem ia-etat">' + ico('sparkle') +
+            '<span class="tx"><b>' + (AI.available() ? 'IA active' : 'IA coupée') + '</b><small>' + etatIA() + '</small></span>' +
+            '<span class="ia-point' + (AI.available() ? ' on' : '') + '" aria-hidden="true"></span></div>' +
           /* Les icones 3D ont ete essayees a la place des photos sur
              toutes les cartes. Les photos restent plus parlantes,
              mais les 33 fichiers sont toujours la : l'interrupteur
              permet de comparer sans rien reinstaller. */
-          '<button class="rowitem" data-act="ic3d">' + art3d('etoile') +
+          '<button class="rowitem" data-act="ic3d">' + ico('palette') +
             '<span class="tx"><b>Icônes 3D sur les cartes</b><small>' +
             (Store.get('icones3d', true)
               ? 'Activées · les cartes montrent les icônes en verre'
               : 'Coupées · les cartes montrent des photos') + '</small></span>' +
-            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="images">' + art3d('appareil') +
-            '<span class="tx"><b>Images générées</b><small>' +
-            (Imagerie.actif()
-              ? Imagerie.stats().enCache + ' en mémoire · ' + Imagerie.resteAujourdhui() + " possibles aujourd'hui"
-              : 'Coupées') + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
           /* Le portrait sert a la fonction « Me voir avec » des
              tenues. Il se depose ici une fois pour toutes : avant,
@@ -92,20 +98,37 @@
           '<button class="rowitem" data-act="portrait">' +
             (Store.get('portraitPhotoUrl', null)
               ? '<span class="ic photo"><img src="' + UI.attr(Store.get('portraitPhotoUrl')) + '" alt=""></span>'
-              : '<span class="ic">' + Icon('user', 17) + '</span>') +
+              : ico('user')) +
             '<span class="tx"><b>Ma photo</b><small>' +
             (Store.get('portraitPhoto', null) || Store.get('portraitPhotoUrl', null)
               ? 'Enregistrée'
-              : 'Ta photo de profil') + '</small></span>' +
+              : 'Pour « Me voir avec » dans les tenues') + '</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="diag">' + art3d('eclair') +
-            '<span class="tx"><b>Tester l\'IA</b><small>' +
-            (AI.currentModel() ? 'Modèle actif : ' + UI.esc(AI.currentModel()) : 'Vérifie la clé et choisit le modèle') +
-            '</small></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="clearcache">' + art3d('refaire') +
-            '<span class="tx"><b>Vider le cache des réponses IA</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
+        '<details class="repli avance"' + (avanceOuvert ? ' open' : '') + '>' +
+          '<summary><span class="tx"><b>Avancé</b><small>Clés personnelles, test, journal et cache</small></span>' +
+            '<span class="rchev" aria-hidden="true">' + Icon('next', 15) + '</span></summary>' +
+          '<div class="rcorps"><div class="list">' +
+            '<button class="rowitem" data-act="gemini"><span class="ic marque">' + Icon.marque('gemini', 21) + '</span>' +
+              '<span class="tx"><b>Clé Gemini personnelle</b><small>' + (Store.get('geminiKey', '') ? 'Clé personnelle · ' + mask(Store.get('geminiKey', '')) : 'Facultative : le serveur EVER suffit') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="tmdb">' + ico('film') +
+              '<span class="tx"><b>Clé TMDB</b><small>' + (Store.get('tmdbKey', '') ? 'Configurée' : 'Facultative, pour les affiches de films') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="google"><span class="ic marque">' + Icon.marque('gcal', 21) + '</span>' +
+              '<span class="tx"><b>Google Agenda</b><small>' + (Store.get('googleClientId', '') ? 'Configuré' : 'Sans cela, les événements passent par un fichier .ics') + '</small></span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="diag">' + ico('bolt') +
+              '<span class="tx"><b>Tester l\'IA</b><small>' +
+              (AI.currentModel() ? 'Modèle actif : ' + UI.esc(AI.currentModel()) : 'Diagnostic et journal des derniers appels') +
+              '</small></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
+            '<button class="rowitem" data-act="clearcache">' + ico('refresh') +
+              '<span class="tx"><b>Vider le cache des réponses IA</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '</div></div>' +
+        '</details>' +
       '</div>' +
+
+      sectionBrief() +
 
       /* ---- Objectifs ---- */
       '<div class="section" data-sec="objectifs">' +
@@ -122,10 +145,10 @@
       '<div class="section" data-sec="nutrition">' +
         '<div class="sechead"><h2 style="font-size:16px">Importer et exporter</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="mfpImport">' + art3d('carte') +
+          '<button class="rowitem" data-act="mfpImport">' + ico('upload') +
             '<span class="tx"><b>Importer un export MyFitnessPal</b><small>Fichier CSV</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="mfpExport">' + art3d('livre') +
+          '<button class="rowitem" data-act="mfpExport">' + ico('download') +
             '<span class="tx"><b>Exporter mon journal</b><small>CSV compatible</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
@@ -141,13 +164,13 @@
         '<div class="seg full">' + [['apple', 'Plans'], ['google', 'Google Maps']].map((t) =>
           '<button data-maps="' + t[0] + '" class="' + (Store.get('mapsProvider', 'apple') === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div></div>' +
         '<div class="list" style="margin-top:10px">' +
-          '<button class="rowitem" data-act="haptics">' + art3d('eclair') +
+          '<button class="rowitem" data-act="haptics">' + ico('pulse') +
             '<span class="tx"><b>Vibrations</b><small>Retour au toucher sur iPhone</small></span>' +
             '<span class="switch ' + (Store.get('haptics', true) ? 'on' : '') + '"></span></button>' +
-          '<button class="rowitem" data-act="sound">' + art3d('etoile') +
+          '<button class="rowitem" data-act="sound">' + ico('bell') +
             '<span class="tx"><b>Sons</b><small>Coupés par défaut</small></span>' +
-            '<span class="switch ' + (Store.get('sound', true) ? 'on' : '') + '"></span></button>' +
-          '<button class="rowitem" data-act="weather">' + art3d('goutte') +
+            '<span class="switch ' + (Store.get('sound', false) ? 'on' : '') + '"></span></button>' +
+          '<button class="rowitem" data-act="weather">' + ico('rain') +
             '<span class="tx"><b>Tenir compte de la météo</b></span>' +
             '<span class="switch ' + (Store.get('useWeather', true) ? 'on' : '') + '"></span></button>' +
         '</div>' +
@@ -157,19 +180,22 @@
       '<div class="section" data-sec="donnees">' +
         '<div class="sechead"><h2 style="font-size:16px">Mes données</h2></div>' +
         '<div class="list">' +
-          '<button class="rowitem" data-act="export">' + art3d('carte') +
+          '<button class="rowitem" data-act="export">' + ico('download') +
             '<span class="tx"><b>Tout exporter</b><small>' + Math.round(Store.usage() / 1024) + ' Ko en local</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="import">' + art3d('livre') +
+          '<button class="rowitem" data-act="import">' + ico('upload') +
             '<span class="tx"><b>Importer une sauvegarde</b></span><span class="rt">' + Icon('next', 15) + '</span></button>' +
-          '<button class="rowitem" data-act="wipe">' + art3d('corbeille') +
-            '<span class="tx"><b>Tout effacer</b><small>Definitif sur cet appareil</small></span>' +
+          '<button class="rowitem" data-act="codex">' + ico('coffee') +
+            '<span class="tx"><b>Café, Bar et Recettes</b><small>Favoris, stock et liste de courses</small></span>' +
+            '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+          '<button class="rowitem" data-act="wipe">' + ico('trash') +
+            '<span class="tx"><b>Tout effacer</b><small>Définitif sur cet appareil</small></span>' +
             '<span class="rt">' + Icon('next', 15) + '</span></button>' +
         '</div>' +
       '</div>' +
 
       /* ---- À propos ---- */
-      '<div class="section">' +
+      '<div class="section" data-sec="apropos">' +
         '<div class="panel" style="text-align:center">' +
           '<img src="icons/icon-96.png" alt="" style="width:52px;height:52px;border-radius:15px;margin:0 auto 10px">' +
           '<b style="display:block;font-size:16px">EVER</b>' +
@@ -178,15 +204,43 @@
              l'usage : elles attendent derriere le point d'interrogation. */
           '<p class="muted" style="font-size:12px;margin-top:10px">Application personnelle' +
             UI.hint("Les recettes Starbucks sont des reconstitutions, pas des recettes officielles.\n" +
-                    "Les doses de cocktails suivent la reference internationale des barmans quand elle existe. L'abus d'alcool est dangereux pour la sante.\n" +
-                    "Les analyses de nutrition et de forme sont des estimations : elles ne remplacent pas un medecin.",
+                    "Les doses de cocktails suivent la référence internationale des barmans quand elle existe. L'abus d'alcool est dangereux pour la santé.\n" +
+                    "Les analyses de nutrition et de forme sont des estimations : elles ne remplacent pas un médecin.",
                     'Ce qu\'il faut savoir') + '</p>' +
         '</div>' +
       '</div>' +
       '</div>';
 
+    filtrer();
     bind();
     Photos.hydrate(root);
+  }
+
+  /* ---- Brief du jour : sections, ordre, leçon, anti-répétition ---- */
+  function sectionBrief() {
+    if (!global.Brief) return '';
+    const c = Brief.config();
+    const nOn = c.ordre.length - c.off.length;
+    const nVus = Brief.historique().length;
+    const doms = Brief.DOMAINES.filter((d) => c.domaines.indexOf(d.id) >= 0).map((d) => d.nom);
+    return '<div class="section" data-sec="brief">' +
+      '<div class="sechead"><h2 style="font-size:16px">Brief du jour</h2></div>' +
+      '<div class="list">' +
+        '<button class="rowitem" data-act="briefSections">' + ico('list') +
+          '<span class="tx"><b>Sections et ordre</b><small>' + nOn + ' sur ' + c.ordre.length + ' affichées</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefDomaines">' + ico('book') +
+          '<span class="tx"><b>Leçon du jour</b><small>' + UI.esc(doms.length === Brief.DOMAINES.length ? 'Les 5 domaines, à tour de rôle' : doms.join(', ')) + '</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefImport">' + ico('upload') +
+          '<span class="tx"><b>Sujets déjà vus</b><small>Importer une liste pour ne pas les revoir</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+        '<button class="rowitem" data-act="briefOubli">' + ico('refresh') +
+          '<span class="tx"><b>Réinitialiser l\'anti-répétition</b><small>' +
+            (nVus ? nVus + ' sujet' + (nVus > 1 ? 's' : '') + ' en mémoire' : 'Aucun sujet en mémoire') + '</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+      '</div>' +
+    '</div>';
   }
 
   /* La pastille de compte : photo si elle existe, initiale sinon. */
@@ -195,28 +249,40 @@
     const u = Cloud.ready() ? Cloud.user() : null;
     const initiale = u ? ((u.user_metadata && u.user_metadata.pseudo) || u.email || '?').charAt(0).toUpperCase() : '?';
     const s = size || 38;
-    return '<span class="ic" style="position:relative;width:' + s + 'px;height:' + s + 'px;border-radius:50%;overflow:hidden;' +
-      'background:var(--accent);color:#fff;font-weight:800;font-size:' + Math.round(s * 0.42) + 'px">' +
+    return '<span class="ic neutre" style="position:relative;width:' + s + 'px;height:' + s + 'px;border-radius:50%;overflow:hidden;' +
+      'font-weight:800;font-size:' + Math.round(s * 0.42) + 'px">' +
       UI.esc(initiale) +
       ((id || url) ? Photos.img({ photo: id, photoUrl: url }, 'photo',
         'position:absolute;inset:0;width:100%;height:100%;object-fit:cover') : '') +
       '</span>';
   }
 
-  const row = (ic, k, v, act) => '<button class="rowitem" data-act="' + act + '"><span class="ic">' + Icon(ic, 17) + '</span>' +
+  const row = (ic, k, v, act) => '<button class="rowitem" data-act="' + act + '">' + ico(ic) +
     '<span class="tx"><b>' + UI.esc(k) + '</b></span><span class="rt">' + UI.esc(v) + Icon('next', 15) + '</span></button>';
   const mask = (k) => k.slice(0, 6) + '…' + k.slice(-4);
-  const lastSync = () => { const t = Store.get('_lastSync', 0); return t ? 'Dernière fois ' + UI.fmt.dateShort(t) + ' a ' + UI.fmt.time(t) : 'Jamais'; };
+  const lastSync = () => { const t = Store.get('_lastSync', 0); return t ? 'Dernière fois ' + UI.fmt.dateShort(t) + ' à ' + UI.fmt.time(t) : 'Jamais'; };
+  /* L'IA marche sans clé, par le serveur EVER : « Non configurée »
+     laissait croire qu'elle était coupée. */
+  function etatIA() {
+    if (Store.get('geminiKey', '')) return 'Avec ta clé Gemini personnelle';
+    if (AI.available()) return 'Par le serveur EVER, rien à régler';
+    return 'Aucun serveur ni clé : réglable dans Avancé';
+  }
 
   function bind() {
     root.querySelectorAll('[data-theme]').forEach((b) => b.onclick = () => { Store.set('theme', b.dataset.theme); App.applyTheme(); render(); });
     root.querySelectorAll('[data-maps]').forEach((b) => b.onclick = () => { Store.set('mapsProvider', b.dataset.maps); render(); });
     root.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => acts[b.dataset.act] && acts[b.dataset.act]());
+    const av = root.querySelector('.repli.avance');
+    if (av) av.ontoggle = () => { avanceOuvert = av.open; };
   }
 
   /* Une illustration 3D a la place de l'icone de trait : une icone
      bleue sur un fond bleu ne se voit pas, un objet dessine si. */
-  const art3d = (nom) => '<span class="ic art">' + Anime.art(nom, 30) + '</span>';
+  /* Des icônes de trait sur du verre neutre, comme dans Moi : les
+     illustrations 3D en couleur faisaient de chaque ligne de
+     réglage un petit univers, ce que la navigation ne doit pas être. */
+  const ico = (nom) => '<span class="ic neutre">' + Icon(nom, 17) + '</span>';
 
   const acts = {
     /* --- Ma photo, pour « Me voir avec » --- */
@@ -269,7 +335,7 @@
     supabase: async () => {
       const r = await UI.promptSheet('Projet Supabase', [
         { name: 'url', label: 'URL du projet', value: Store.get('supabaseUrl', ''), placeholder: 'https://xxxx.supabase.co', hint: 'Réglages > API > Project URL' },
-        { name: 'key', label: 'Clé publique (anon)', value: Store.get('supabaseAnonKey', ''), placeholder: 'eyJhbGciOi…', hint: 'Publiable : ce sont les policies RLS qui protegent les données' }
+        { name: 'key', label: 'Clé publique (anon)', value: Store.get('supabaseAnonKey', ''), placeholder: 'eyJhbGciOi…', hint: 'Publiable : ce sont les policies RLS qui protègent les données' }
       ], 'Enregistrer');
       if (!r) return;
       Store.set('supabaseUrl', r.url.trim().replace(/\/$/, ''));
@@ -280,42 +346,27 @@
       render();
     },
 
-    /* --- IA --- */
-    images: async () => {
-      /* Un seul reglage, et de quoi comprendre ce qu'il coupe. */
-      const st = Imagerie.stats();
-      const r = await UI.promptSheet('Images générées', [
-        { name: 'actif', label: 'Générer les images', type: 'select',
-          value: Store.get('imagesIA', true) ? 'oui' : 'non',
-          options: [{ v: 'oui', n: 'Oui' }, { v: 'non', n: 'Non' }] },
-        { name: 'plafond', label: 'Maximum par jour', type: 'number', inputmode: 'numeric',
-          value: st.plafond,
-          hint: 'Une image coûte environ quarante fois un texte. ' + st.enCache + ' sont déjà en mémoire et ne coûtent plus rien.' },
-        { name: 'vider', label: 'Vider ce qui est en mémoire', type: 'select', value: 'non',
-          options: [{ v: 'non', n: 'Non' }, { v: 'oui', n: 'Oui, tout regénérer' }] }
-      ], 'Enregistrer');
-      if (!r) return;
-      Store.set('imagesIA', r.actif === 'oui');
-      Store.set('imgPlafond', Math.max(0, Number(r.plafond) || 60));
-      if (r.vider === 'oui') Imagerie.vider();
-      UI.toast('Enregistré');
-      render();
-    },
-
+    /* --- IA ---
+       La ligne « Images générées » a été retirée : la génération est
+       coupée dans le code (Imagerie.actif() renvoie toujours false),
+       l'interrupteur n'avait donc aucun effet. Les images viennent du
+       catalogue livré avec l'app (img/v/). */
     gemini: async () => {
       const r = await UI.promptSheet('Clé Gemini', [
-        { name: 'key', label: 'Clé d\'API', value: Store.get('geminiKey', ''), placeholder: 'AIza…',
-          hint: 'A créer sur aistudio.google.com. Elle reste sur cet appareil.' },
-        { name: 'proxy', label: 'Ou une adresse de proxy', value: Store.get('geminiProxyUrl', ''), placeholder: 'https://…/functions/v1/gemini',
-          hint: 'Si renseignee, la clé n\'est plus nécessaire' }
+        { name: 'key', label: 'Clé d\'API (facultative)', value: Store.get('geminiKey', ''), placeholder: 'AIza…',
+          hint: "À créer sur aistudio.google.com. Sans clé, l'IA passe par le serveur EVER. Elle reste sur cet appareil." },
+        { name: 'proxy', label: 'Autre serveur IA (avancé)', value: Store.get('geminiProxyUrl', ''), placeholder: 'https://…/functions/v1/ever-ai',
+          hint: 'Laisse vide pour utiliser le serveur EVER.' }
       ], 'Enregistrer');
       if (!r) return;
-      Store.set('geminiKey', r.key.trim());
-      Store.set('geminiProxyUrl', r.proxy.trim());
-      if (r.key.trim() || r.proxy.trim()) {
+      Store.set('geminiKey', (r.key || '').trim());
+      Store.set('geminiProxyUrl', (r.proxy || '').trim());
+      if (AI.available()) {
         UI.toast('Vérification…');
         AI.forget();
-        const t = await AI.selfTest();
+        /* Sans la génération d'image : elle consomme du quota et ne
+           dit rien de la clé. */
+        const t = await AI.selfTest({ image: false });
         UI.toast(t.ok ? 'IA active · ' + t.model : t.message);
       }
       render();
@@ -337,6 +388,12 @@
       if (!r) return;
       Store.set('googleClientId', r.id.trim()); render();
     },
+    /* --- Brief du jour --- */
+    briefSections: () => Brief.reglerSections(() => { if (root && root.isConnected) render(); }),
+    briefDomaines: () => Brief.reglerDomaines(() => { if (root && root.isConnected) render(); }),
+    briefImport: async () => { await Brief.importerSujets(); render(); },
+    briefOubli: async () => { await Brief.reinitialiser(); render(); },
+
     clearcache: () => { AI.clearCache(); AI.forget(); UI.toast('Cache vidé'); render(); },
 
     ic3d: async () => {
@@ -372,7 +429,9 @@
     diag: async () => {
       UI.openSheet('<div class="mbody">' + UI.thinking('Test des quatre briques…') + '</div>');
       AI.forget();
-      const r = await AI.selfTest();
+      let r;
+      try { r = await AI.selfTest(); }
+      catch (e) { r = { ok: false, etapes: [], message: AI.humanError(e), code: String((e && e.message) || e) }; }
 
       /* La pastille `.ic` prend l'accent de la page, rouge dans les
          reglages : une coche de succes dans un rond rouge se lit
@@ -394,13 +453,13 @@
       const j = (AI.journal() || []).slice(0, 8);
       const quand = (t) => {
         const d = Math.round((Date.now() - t) / 60000);
-        return d < 1 ? "a l'instant" : (d < 60 ? 'il y a ' + d + ' min' : 'il y a ' + Math.round(d / 60) + ' h');
+        return d < 1 ? "à l'instant" : (d < 60 ? 'il y a ' + d + ' min' : 'il y a ' + Math.round(d / 60) + ' h');
       };
 
       UI.openSheet('<div class="mbody" style="padding-top:6px">' +
         '<h2 style="font-size:22px;margin-bottom:4px">' +
           (r.ok ? "L'IA répond" : "L'IA ne répond pas") + '</h2>' +
-        '<p class="mdesc">' + (r.cle ? 'Clé enregistrée sur cet appareil.' : (r.proxy ? 'Passe par un proxy.' : 'Aucune clé.')) + '</p>' +
+        '<p class="mdesc">' + (r.cle ? 'Clé personnelle enregistrée sur cet appareil.' : (r.proxy ? 'Passe par le serveur EVER.' : 'Aucune clé.')) + '</p>' +
 
         '<div class="list" style="margin-top:14px">' + (r.etapes || []).map(ligne).join('') + '</div>' +
 
@@ -426,17 +485,20 @@
                 UI.esc(e.ev === 'echec' ? (e.model || '?') : e.ev) + '</b><small>' +
                 UI.esc([e.code, e.kind, e.text, e.rates,
                   (e.n != null ? e.n + ' modèles' : null),
-                  (e.ok === true ? 'tout répond' : null)].filter(Boolean).join(' · ') || '—') +
+                  (e.ok === true ? 'tout répond' : null)].filter(Boolean).join(' · ') || '–') +
               '</small></span><span class="rt" style="font-size:11px">' + quand(e.t) + '</span></div>').join('') +
             '</div>'
           : '') +
+
+        (r.ok ? '' : '<p class="muted" style="font-size:12px;margin-top:14px">En attendant, tout ce qui ne dépend pas de l\'IA continue de marcher : ' +
+          'saisie manuelle des repas, recherche dans la base d\'aliments, listes, tenues de ta penderie.</p>') +
 
         '<div class="btnrow" style="margin-top:18px">' +
           '<button class="btn primary grow" data-refaire>Refaire le test</button>' +
           '<button class="btn" data-sheet-close>Fermer</button>' +
         '</div>' +
         '<p class="muted" style="font-size:11px;margin-top:10px">Rien de tout ceci ne quitte le téléphone. La clé n\'est jamais journalisée.</p>' +
-        '</div>', { onMount: (sh) => {
+        '</div>', { remplacer: true, onMount: (sh) => {
           const b = sh.querySelector('[data-refaire]');
           if (b) b.onclick = () => { UI.closeSheet(); acts.diag(); };
           const v = sh.querySelector('[data-vider]');
@@ -471,7 +533,14 @@
         { name: 'sleep', label: 'Sommeil (minutes)', type: 'number', inputmode: 'numeric', value: g.sleep }
       ], 'Enregistrer');
       if (!r) return;
-      Store.set('healthGoals', { steps: +r.steps, exercise: +r.exercise, active: +r.active, sleep: +r.sleep });
+      /* Comme pour l'alimentation : un champ vidé garde l'ancienne
+         valeur au lieu d'enregistrer 0. */
+      const out = {};
+      ['steps', 'exercise', 'active', 'sleep'].forEach((k) => {
+        const v = r[k] == null ? '' : String(r[k]).trim();
+        if (v !== '' && isFinite(Number(v))) out[k] = Number(v);
+      });
+      Store.set('healthGoals', Object.assign({}, Health.goals(), out));
       render();
     },
 
@@ -486,7 +555,13 @@
         r.onload = () => {
           try {
             const n = Food.Bridge.importCsv(String(r.result));
-            UI.toast(n + ' ligne' + (n > 1 ? 's importées' : ' importée'));
+            /* Les lignes déjà présentes (même jour, repas, aliment et
+               calories) ne sont pas recopiées : on le dit. */
+            const bilan = Food.Bridge.dernierImport || { ajoutes: n, doublons: 0 };
+            const a = bilan.ajoutes != null ? bilan.ajoutes : n;
+            const d = bilan.doublons || 0;
+            UI.toast(a + ' ligne' + (a > 1 ? 's importées' : ' importée') +
+              (d ? ', ' + d + ' déjà présente' + (d > 1 ? 's' : '') : ''));
           } catch (e) { UI.toast(e.message || 'Fichier illisible'); }
         };
         r.readAsText(f, 'utf-8');
@@ -503,13 +578,50 @@
     weather: () => { Store.set('useWeather', !Store.get('useWeather', true)); render(); },
     haptics: () => { Store.set('haptics', !Store.get('haptics', true)); UI.haptic('toggle'); render(); },
     sound: () => {
-      const next = !Store.get('sound', true);
+      const next = !Store.get('sound', false);
       Store.set('sound', next);
       if (next && global.Feedback) { Feedback.arm(); Feedback.fire('success'); }
       render();
     },
 
     /* --- Données --- */
+    /* Les données du Codex (Café, Bar, Recettes) : sorties du tiroir
+       « Ma cuisine / Mon bar », elles vivent ici avec les autres. */
+    codex: () => {
+      if (!global.Codex || !Codex.donnees) return;
+      const D = Codex.donnees;
+      const nb = D.nbFavoris();
+      UI.openSheet('<div class="mbody" style="padding-top:6px">' +
+        '<h2 style="font-size:22px">Café, Bar et Recettes</h2>' +
+        '<p class="mdesc">Tes favoris, ce que tu as en stock et ta liste de courses.</p>' +
+        '<div class="list" style="margin-top:14px">' +
+          '<button class="rowitem" data-cx="texte">' + ico('copy') +
+            '<span class="tx"><b>Copier en texte</b><small>Pour le coller dans une note ou un message</small></span></button>' +
+          '<button class="rowitem" data-cx="json">' + ico('download') +
+            '<span class="tx"><b>Télécharger en JSON</b><small>Stock, favoris, cocktails réalisables</small></span></button>' +
+          '<button class="rowitem" data-cx="txt">' + ico('download') +
+            '<span class="tx"><b>Télécharger la liste de courses</b><small>Fichier texte</small></span></button>' +
+        '</div>' +
+        '<div class="list" style="margin-top:12px">' +
+          '<button class="rowitem" data-cx="favoris"' + (nb ? '' : ' disabled') + '>' + ico('heart') +
+            '<span class="tx"><b>Effacer les favoris</b><small>' + (nb ? nb + ' favori' + (nb > 1 ? 's' : '') : 'Aucun favori') + '</small></span></button>' +
+          '<button class="rowitem" data-cx="stock">' + ico('refresh') +
+            '<span class="tx"><b>Réinitialiser le stock</b><small>Tout redevient coché, dans les trois onglets</small></span></button>' +
+        '</div></div>', { onMount: (sh) => {
+          const on = (k, fn) => { const b = sh.querySelector('[data-cx="' + k + '"]'); if (b) b.onclick = fn; };
+          on('texte', () => UI.copy(D.texte()));
+          on('json', () => D.telecharger('json'));
+          on('txt', () => D.telecharger('txt'));
+          on('favoris', async () => {
+            if (!await UI.confirmSheet('Effacer les favoris', 'Les cœurs posés dans Café, Bar et Recettes seront retirés.', true)) return;
+            D.effacerFavoris(); UI.toast('Favoris effacés');
+          });
+          on('stock', async () => {
+            if (!await UI.confirmSheet('Réinitialiser le stock', 'Tous les ingrédients redeviennent cochés dans Café, Bar et Recettes.', true)) return;
+            D.reinitialiserStock(); UI.toast('Stock réinitialisé');
+          });
+        } });
+    },
     export: () => {
       UI.download('ever-sauvegarde-' + UI.day.today() + '.json', JSON.stringify(Store.exportAll(), null, 2), 'application/json');
       UI.toast('Sauvegarde téléchargée');
@@ -522,7 +634,7 @@
         if (!f) return;
         const r = new FileReader();
         r.onload = () => {
-          try { Store.importAll(JSON.parse(String(r.result))); UI.toast('Sauvegarde restauree'); location.reload(); }
+          try { Store.importAll(JSON.parse(String(r.result))); UI.toast('Sauvegarde restaurée'); location.reload(); }
           catch (e) { UI.toast('Fichier illisible'); }
         };
         r.readAsText(f);
@@ -530,7 +642,7 @@
       input.click();
     },
     wipe: async () => {
-      if (!await UI.confirmSheet('Tout effacer', 'Toutes tes données locales seront supprimees. Si tu as un compte, elles restent sur le serveur.', true)) return;
+      if (!await UI.confirmSheet('Tout effacer', 'Toutes tes données locales seront supprimées. Si tu as un compte, elles restent sur le serveur.', true)) return;
       Store.wipe('all');
       location.reload();
     }
@@ -550,7 +662,7 @@
         '<button class="btn primary block lg" type="submit">' + (isSignup ? 'Créer le compte' : 'Se connecter') + '</button>' +
       '</form>' +
       '<button class="btn ghost block" style="margin-top:8px" data-switch>' + (isSignup ? "J'ai déjà un compte" : 'Créer un compte') + '</button>' +
-      (isSignup ? '' : '<button class="btn ghost block" data-forgot>Mot de passe oublie</button>') +
+      (isSignup ? '' : '<button class="btn ghost block" data-forgot>Mot de passe oublié</button>') +
       '</div>', {
       onMount: (s) => {
         const form = s.querySelector('[data-form]'), err = s.querySelector('[data-err]');
@@ -566,7 +678,9 @@
             } else {
               await Cloud.signIn(form.email.value.trim(), form.password.value);
               UI.closeSheet(); UI.toast('Connecté');
-              await Store.pull(); await Store.push();
+              /* Une seule synchro : Cloud.sync() est aussi appelée par
+                 l'évènement SIGNED_IN, elle ne s'exécute qu'une fois. */
+              await Cloud.sync();
             }
             render();
           } catch (e2) {
@@ -576,9 +690,9 @@
         s.querySelector('[data-switch]').onclick = () => authSheet(isSignup ? 'login' : 'signup');
         const fg = s.querySelector('[data-forgot]');
         if (fg) fg.onclick = async () => {
-          const r = await UI.promptSheet('Reinitialiser', [{ name: 'email', label: 'Adresse e-mail', type: 'email' }], 'Envoyer');
+          const r = await UI.promptSheet('Réinitialiser', [{ name: 'email', label: 'Adresse e-mail', type: 'email' }], 'Envoyer');
           if (!r || !r.email) return;
-          try { await Cloud.resetPassword(r.email); UI.toast('Mail envoye'); }
+          try { await Cloud.resetPassword(r.email); UI.toast('Mail envoyé'); }
           catch (e) { UI.toast(e.message); }
         };
       }

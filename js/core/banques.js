@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Banques d'images spécialisées
+   EVER : Banques d'images spécialisées
 
    Une photothèque généraliste cherche « lasagnes » comme elle
    cherche « chaise » : par mots-clés, dans un fonds où rien n'est

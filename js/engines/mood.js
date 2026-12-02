@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Moteur des humeurs
+   EVER · Moteur des humeurs
 
    Traduit « je me sens comme ça » en « voilà quoi faire », en
    appliquant une règle non négociable : trois des six tasses ne se
@@ -62,8 +62,8 @@
       }));
 
     /* 2. Les activités de la ville qui vont dans le même sens.
-       Elles gardent leur ancrage local — bar du Touquet, spa de
-       Méribel — mais restent soumises à la même règle sociale. */
+       Elles gardent leur ancrage local (bar du Touquet, spa de
+       Méribel) mais restent soumises à la même règle sociale. */
     if (opts.city !== false) {
       const kindsUtiles = new Set(list.map((s) => s.kind));
       const locales = Store.all('activities')
@@ -72,7 +72,9 @@
         .filter((a) => !social || KINDS_SOCIAUX.has(a.kind))
         .map((a) => Object.assign({}, a, {
           isMood: true, molecule: mol, principale: false,
-          avecQuelquun: social || KINDS_SOCIAUX.has(a.kind),
+          /* « à plusieurs » seulement si la molécule visée l'exige :
+             un café pour « Sans énergie » se prend très bien seul. */
+          avecQuelquun: social,
           minutes: null
         }));
       list = list.concat(locales);
@@ -95,7 +97,10 @@
      reste : météo, budget, heure, et ce qui a déjà servi récemment. */
   function weight(s, ctx) {
     const copy = Object.assign({}, s);
-    Reco.scorePlace(copy, ctx, { recent: Reco.recentMap('humeur', 21) });
+    const recent = Reco.recentMap('humeur', 21);
+    const tires = Reco.recentMap('humeur-tire', 21);
+    Object.keys(tires).forEach((id) => { if (!recent[id]) recent[id] = tires[id]; });
+    Reco.scorePlace(copy, ctx, { recent: recent, recentMot: 'proposé' });
     let w = copy._score;
     if (s.principale) w *= 1.6;
     if (s.m && s.m.length > 2) w *= 1.2;      /* remplit trois tasses d'un coup */
@@ -108,14 +113,21 @@
      On ne compte pas des points, on compte des tasses. Sept jours
      glissants, ce qui est la bonne échelle : une semaine sans voir
      personne se voit, une journée non. */
-  function log(etatId, source) {
+  /* Un tirage n'est pas un moment vécu : la roue note ce qu'elle a
+     proposé sous « humeur-tire », qui sert seulement à varier les
+     propositions. L'équilibre des tasses et l'alerte « jours sans
+     voir personne » ne lisent que « humeur », réservé à ce qui a été
+     fait (logFait, appelé par « On y va » sur la carte résultat). */
+  function payload(etatId, source) {
     const e = etat(etatId);
-    Store.log('humeur', {
-      id: source.id, label: source.nom,
+    return {
+      id: source.id, label: source.nom, kind: source.kind,
       etat: etatId, molecule: e ? e.molecule : null,
       avecQuelquun: !!source.avecQuelquun
-    });
+    };
   }
+  function log(etatId, source) { Store.log('humeur-tire', payload(etatId, source)); }
+  function logFait(etatId, source) { Store.log('humeur', payload(etatId, source)); }
 
   function balance(days) {
     days = days || 7;
@@ -156,6 +168,12 @@
      été remplie. C'est la seule mesure de cette application qui
      mérite une alerte : le reste peut attendre. */
   function joursSansLien() {
+    /* Sans aucune trace d'usage depuis sept jours (humeur, activité,
+       tirage), on ne sait rien : pas d'alerte plutôt qu'une fausse. */
+    const cut7 = Date.now() - 7 * 86400e3;
+    const actif = ['humeur', 'activite', 'tirage', 'humeur-tire'].some((k) =>
+      Store.history(k, 50).some((h) => h.at >= cut7));
+    if (!actif) return null;
     let dernier = 0;
     Store.history('humeur', 300).forEach((h) => {
       const p = h.payload || {};
@@ -187,7 +205,7 @@
   }
 
   global.Mood = {
-    etat, molecule, estSociale, sourcesFor, weight, log,
+    etat, molecule, estSociale, sourcesFor, weight, log, logFait,
     balance, pluVide, joursSansLien, gens, describe,
     KINDS_SOCIAUX
   };

@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Rangs
+   EVER : Rangs
 
    Six matières, trois divisions chacune, cent points par
    division. Bois III est le départ, Diamant I le sommet.

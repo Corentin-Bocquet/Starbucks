@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Le sélecteur à molette
+   EVER : Le sélecteur à molette
 
    Une règle graduée qui défile sous un trait fixe. On pose le
    pouce, on tire, la valeur suit, et chaque cran claque.

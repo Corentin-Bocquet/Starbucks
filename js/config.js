@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Configuration
+   EVER : Configuration
    ------------------------------------------------------------
    Ce fichier est public : il part sur GitHub Pages et n'importé
    qui peut le lire. On n'y met donc QUE des valeurs publiables.
@@ -10,9 +10,10 @@
 
    - La clé Gemini n'est PAS ici. Une clé d'API Google posée dans
      un dépôt public est lisible par tout le monde et le quota se
-     vide en quelques heures. Elle se saisit dans Réglages, elle
-     reste sur l'appareil. Pour une vraie mise en production,
-     passer par la fonction edge sql/edge/gemini-proxy.ts.
+     vide en quelques heures. Elle vit côté serveur, dans la
+     fonction edge sql/edge/ever-ai.ts (voir geminiProxyUrl plus
+     bas). Une clé personnelle reste possible dans Réglages : elle
+     reste alors sur l'appareil.
    ============================================================ */
 window.EVER_CONFIG = {
   supabaseUrl:     'https://qjxeimsinxqvlodsusww.supabase.co',
@@ -33,7 +34,7 @@ window.EVER_CONFIG = {
      L'application interroge Google au premier appel, classe ce qui
      existe vraiment, et garde une liste ordonnée en cache pendant
      une semaine. Ces deux valeurs ne servent que de dernier recours
-     si la liste est injoignable — Google retire des modèles sans
+     si la liste est injoignable : Google retire des modèles sans
      préavis, et c'est exactement ce qui a cassé l'IA la première
      fois : gemini-2.0-flash avait disparu. */
   geminiTextModel:   'gemini-2.5-flash',
@@ -45,5 +46,5 @@ window.EVER_CONFIG = {
   foodApi:     'https://world.openfoodfacts.org/api/v2',
 
   appName:    'EVER',
-  appVersion: '2.0.0'
+  appVersion: '13.0.0'
 };

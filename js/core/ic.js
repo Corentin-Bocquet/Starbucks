@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Les icônes 3D
+   EVER : Les icônes 3D
 
    Trente-trois illustrations en verre, bleu et violet, dessinées
    pour cette application. Elles remplacent les photos cherchées

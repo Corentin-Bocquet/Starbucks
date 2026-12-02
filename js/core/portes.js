@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Portes
+   EVER : Portes
 
    Une seule facon d'entrer quelque part dans l'application : une
    tuile avec une vraie photo dessus, qu'on touche et qui ouvre une

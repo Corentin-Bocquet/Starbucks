@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Sport : exercices, muscles et calories
+   EVER : Sport : exercices, muscles et calories
 
    Trois choses vivent ici :
 

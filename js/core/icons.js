@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Bibliotheque d'icones
+   EVER : Bibliotheque d'icones
    Trait fin, 24x24, une seule grille, aucune dependance.
    Règle produit : des icones dans l'interface, jamais d'emoji.
    Les emoji ne survivent que dans les données saisies par
@@ -30,6 +30,8 @@
        douze dents de settings. */
     gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.4-3.4"/>',
+    /* Trois points pleins : le menu « Plus » d'une carte. */
+    more: '<circle cx="5.5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="18.5" cy="12" r="1.5" fill="currentColor"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     back: '<path d="m15 19-7-7 7-7"/>',
     next: '<path d="m9 5 7 7-7 7"/>',

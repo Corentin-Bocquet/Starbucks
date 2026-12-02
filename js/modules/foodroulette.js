@@ -1,5 +1,5 @@
 /* ============================================================
-   EVER — Aliments : "Qu'est-ce qu'on mange ?"
+   EVER : Aliments : "Qu'est-ce qu'on mange ?"
 
    La liste appartient a l'utilisateur : tout est modifiable.
    Le résultat de la roue se consigne en un geste dans le journal
@@ -42,13 +42,15 @@
             ' idée' + (list.length > 1 ? 's' : '') +
             (p.cat === 'all' ? '' : ' en ' + UI.esc(cat.nom.toLowerCase())) +
             (p.favOnly ? ' · favoris' : '') + '</small></div>' +
-          '<button class="rondgris" data-act="manage" aria-label="Gérer la liste">' + Icon('settings', 18) + '</button>' +
+          '<button class="rondgris" data-act="manage" aria-label="Gérer ma liste et les listes partagées">' + Icon('settings', 18) + '</button>' +
         '</div>' +
       '</div>' +
 
       /* Les familles sont un filtre : des puces, pas des images. */
       '<div class="section" style="padding-top:4px">' +
-        '<div class="chips">' + SEED.FOOD_CATS.map((c) =>
+        '<div class="chips">' +
+          '<button class="chip' + (p.favOnly ? ' on' : '') + '" data-act="favoris" aria-pressed="' + p.favOnly + '">' + Icon('star', 14) + 'Favoris</button>' +
+          SEED.FOOD_CATS.map((c) =>
           '<button class="chip' + (p.cat === c.id ? ' on' : '') + '" data-cat="' + c.id + '">' + UI.esc(c.nom) + '</button>').join('') + '</div>' +
       '</div>' +
 
@@ -56,11 +58,10 @@
         { act: 'roue',     nom: 'Tourner',   sub: 'Le hasard choisit',  ph: 'roue' },
         { act: 'ai',       nom: 'Choisis pour moi', sub: 'Selon mes macros', ph: 'baguette-magique' },
         { act: 'three',    nom: 'Trois idées', sub: 'Puis la roue',     ph: 'trois-idees' },
-        { act: 'add',      nom: 'Ajouter',   sub: 'Un aliment de plus', ph: 'ajouter' },
-        { act: 'share',    nom: 'Listes',    sub: 'Couple, famille',    ph: 'listes' },
-        { act: 'favoris',  nom: p.favOnly ? 'Favoris' : 'Tout',
-          sub: p.favOnly ? 'Filtré' : 'Sans filtre', ph: 'favoris' }
+        { act: 'add',      nom: 'Ajouter',   sub: 'Un aliment de plus', ph: 'ajouter' }
       ], { serre: true }) +
+      /* Le filtre Favoris est passé dans les puces, et les listes
+         partagées dans la roue dentée : quatre portes, pas six. */
       '</div>';
 
     bind();
@@ -129,7 +130,7 @@
       '<h3>' + UI.esc(f.nom) + '</h3>' +
       (f.note ? '<div class="rwhy">' + UI.esc(f.note) + '</div>' : '') +
       '<div class="ract">' +
-        '<button class="btn sm primary" data-log>' + Icon('plus', 15) + 'Consigner</button>' +
+        '<button class="btn sm primary" data-log>' + Icon('plus', 15) + 'J\'ai mangé ça</button>' +
         '<button class="btn sm" data-fav><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (isFav ? 'Retirer' : 'Favori') + '</button>' +
         '<button class="btn sm ghost" data-like="0">Pas envie</button>' +
       '</div></div></div>';
@@ -142,36 +143,35 @@
       e.currentTarget.innerHTML = '<span class="etoile' + (on ? ' on' : '') + '">' + Icon('star', 15) + '</span>' + (on ? 'Retirer' : 'Favori');
       UI.haptic('light');
     };
-    box.querySelector('[data-like]').onclick = () => { Reco.learn(f, false); UI.toast('On evitera'); };
+    box.querySelector('[data-like]').onclick = () => { Reco.learn(f, false); UI.toast('On évitera'); };
   }
 
-  /* Consigner : quantité simple, estimation IA des macros si absente. */
+  /* « J'ai mangé ça » : une quantité, puis la table d'aliments
+     (sans réseau), l'IA si elle est là, et sinon la ligne part au
+     journal avec le badge « à estimer ». Jamais 0 kcal en silence,
+     et on reste dans Délices. */
   async function logIt(f) {
     const res = await UI.promptSheet(f.nom, [
       { name: 'qty', label: 'Quantité', type: 'number', inputmode: 'decimal', value: 1 },
       { name: 'unit', label: 'Unité', type: 'select', value: 'portion', options: [
         { v: 'portion', n: 'portion' }, { v: 'g', n: 'grammes' }, { v: 'ml', n: 'millilitres' }, { v: 'pièce', n: 'pièce' } ] },
       { name: 'slot', label: 'Moment', type: 'select', value: guess(), options: Food.SLOTS.map((s) => ({ v: s.id, n: s.nom })) }
-    ], 'Consigner');
+    ], 'Ajouter au journal');
     if (!res) return;
+    const qty = Number(res.qty) || 1;
 
-    let macros = { kcal: 0 };
-    if (AI.available()) {
+    let m = Food.depuisTable ? Food.depuisTable(f.nom, qty, res.unit) : null, src = 'table';
+    if (!(m && m.kcal > 0) && AI.available()) {
       try {
-        UI.toast('Estimation…');
-        macros = await AI.json(
-          'Valeurs nutritionnelles réalistes pour : ' + f.nom + ', quantité ' + res.qty + ' ' + res.unit + '. Base de données francaise.',
+        const e = await AI.json(
+          'Valeurs nutritionnelles réalistes pour : ' + f.nom + ', quantité ' + qty + ' ' + res.unit + '. Base de données française.',
           AI.T.obj({ kcal: AI.T.num(''), proteines: AI.T.num(''), glucides: AI.T.num(''), lipides: AI.T.num(''), fibres: AI.T.num(''), sucres: AI.T.num(''), sodium: AI.T.num('') }),
           { ttl: 30 * 86400e3 });
-      } catch (e) {}
+        if (e && e.kcal > 0) { m = { kcal: e.kcal, prot: e.proteines, carb: e.glucides, fat: e.lipides, fiber: e.fibres, sugar: e.sucres, sodium: e.sodium }; src = 'ai'; }
+      } catch (e) { m = null; }
     }
-    Food.addEntry({
-      nom: f.nom, qty: Number(res.qty) || 1, unit: res.unit,
-      kcal: macros.kcal || 0, prot: macros.proteines || 0, carb: macros.glucides || 0, fat: macros.lipides || 0,
-      fiber: macros.fibres || 0, sugar: macros.sucres || 0, sodium: macros.sodium || 0,
-      src: macros.kcal ? 'ai' : 'manual'
-    }, res.slot);
-    UI.toast('Consigné dans Alimentation');
+    Food.quickAdd(Object.assign({ nom: f.nom, qty: qty, unit: res.unit, slot: res.slot, src: m ? src : 'manual', estime: !!m },
+      m || { kcal: null }));
   }
   const guess = () => { const h = new Date().getHours(); return h < 11 ? 'matin' : h < 15 ? 'midi' : h < 18 ? 'collation' : 'soir'; };
 
@@ -273,7 +273,8 @@
         '<div class="rowitem aliligne" data-ed="' + UI.attr(f.id) + '">' + visuel(f, 'lic') +
         '<span class="tx"><b>' + UI.esc(f.nom) + '</b><small>' + UI.esc(catNom(f.cat)) + '</small></span>' +
         '<button class="rt" data-rm="' + UI.attr(f.id) + '" aria-label="Retirer">' + Icon('trash', 16) + '</button></div>').join('') + '</div>' +
-      '<button class="btn primary block lg" style="margin-top:14px" data-add>' + Icon('plus', 17) + 'Ajouter un aliment</button></div>', {
+      '<button class="btn primary block lg" style="margin-top:14px" data-add>' + Icon('plus', 17) + 'Ajouter un aliment</button>' +
+      '<button class="btn block" style="margin-top:8px" data-listes>' + Icon('users', 17) + 'Listes partagées (couple, famille)</button></div>', {
       onMount: (s) => {
         Photos.hydrate(s);
         s.querySelectorAll('[data-rm]').forEach((b) => b.onclick = (e) => {
@@ -282,6 +283,7 @@
         });
         s.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => addFood(Store.find('foods', b.dataset.ed)));
         s.querySelector('[data-add]').onclick = () => addFood();
+        s.querySelector('[data-listes]').onclick = () => { UI.closeSheet(); setTimeout(() => Lists.open('foods'), 200); };
       }
     });
   }
@@ -305,13 +307,72 @@
     render();
   }
 
+  /* Choix fait sur l'appareil, sans IA : on part du poids habituel
+     (favori, goûts appris, récence, heure) et on l'ajuste selon ce
+     qui reste dans la journée et la famille déjà mangée. */
+  const FAMILLE = { sale: 'de salé', sucre: 'de sucré', boisson: 'de boisson', alcool: 'd\'alcool', commander: 'de plat à commander' };
+  function choixLocal(list) {
+    const g = global.Food ? Food.goals() : { kcal: 2400, prot: 150 };
+    const t = global.Food ? Food.totals(Food.entries()) : { kcal: 0, prot: 0 };
+    const reste = (g.kcal || 2400) - t.kcal;
+    const manqueProt = t.prot < (g.prot || 150) * 0.6;
+    const h = new Date().getHours();
+    /* Familles déjà choisies aujourd'hui à la roue : on varie. */
+    const debut = new Date(); debut.setHours(0, 0, 0, 0);
+    const parId = {};
+    list.forEach((f) => { parId[f.id] = f; });
+    const dejaCat = {};
+    const recents = Reco.recentMap('aliment', 1);
+    Object.keys(recents).forEach((id) => {
+      const ts = recents[id];
+      if (ts >= debut.getTime() && parId[id]) dejaCat[parId[id].cat] = (dejaCat[parId[id].cat] || 0) + 1;
+    });
+    const score = (f) => {
+      let x = weightOf(f);
+      if (manqueProt && f.cat === 'sale') x *= 1.6;
+      if (reste < 300) {
+        if (f.cat === 'sucre' || f.cat === 'alcool' || f.cat === 'commander') x *= 0.3;
+        if (f.cat === 'boisson') x *= 1.4;
+      } else if (reste > 900 && (f.cat === 'sale' || f.cat === 'commander')) x *= 1.3;
+      if (dejaCat[f.cat]) x *= Math.pow(0.6, dejaCat[f.cat]);
+      return Math.max(1, x);
+    };
+    const f = Roulette.pick(list, { weight: score, sharpness: 2.4 });
+    const bits = [];
+    if (reste > 0) bits.push('il te reste environ ' + Math.round(reste) + ' kcal');
+    else bits.push('ton quota de calories est atteint');
+    if (manqueProt) bits.push('il te manque des protéines');
+    const fam = FAMILLE[f.cat];
+    if (fam && !dejaCat[f.cat]) bits.push('pas encore ' + fam + ' aujourd\'hui');
+    return { f: f, pourquoi: bits.join(', ') + '.' };
+  }
+
+  async function montrerChoix(f, pourquoi, note) {
+    const hote = await avecRoue();
+    const box = hote.querySelector('[data-result]');
+    box.innerHTML = card(f).replace('</h3>', '</h3><div class="rwhy" style="margin-top:10px"><b>Pourquoi ? </b>' + UI.esc(pourquoi) + '</div>' +
+      (note ? '<div class="muted" style="font-size:12px;margin-top:6px">' + UI.esc(note) + '</div>' : ''));
+    bindCard(box, f);
+    Store.log('aliment', { id: f.id, label: f.nom });
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   async function aiPick() {
-    if (!AI.available()) return UI.echecIA('NO_KEY', { titre: "Choisir pour toi demande une clé IA" });
+    const items = pool();
+    if (!items.length) { UI.toast('Ta liste est vide'); return; }
+    /* Sans IA (pas de clé, ou échec), le choix se fait sur l'appareil :
+       jamais une simple erreur. */
+    const repli = (raison) => {
+      const c = choixLocal(items);
+      return montrerChoix(c.f, c.pourquoi, raison);
+    };
+    if (!AI.available()) return repli('Choix fait sur ton appareil, sans IA.');
     const g = Food.goals(), t = Food.totals(Food.entries());
-    const list = pool().map((f) => f.nom).slice(0, 120);
+    const list = items.map((f) => f.nom).slice(0, 120);
     UI.openSheet('<div class="mbody">' + UI.thinking('Je regarde ta journée…') + '</div>');
+    let res = null;
     try {
-      const res = await AI.json(
+      res = await AI.json(
         "Choisis dans cette liste ce qui va le mieux maintenant.\n\n" +
         "LISTE : " + list.join(' | ') + "\n\n" +
         "Déjà mange aujourd'hui : " + Math.round(t.kcal) + " kcal sur " + g.kcal + ", " + Math.round(t.prot) + " g de protéines sur " + g.prot + ".\n" +
@@ -319,16 +380,27 @@
         "Choisis exactement un aliment de la liste, et explique en une phrase, sans flatterie.",
         AI.T.obj({ choix: AI.T.str('Nom exact repris de la liste'), pourquoi: AI.T.str('Une phrase') }),
         { cache: false, temperature: 0.8 });
-      const found = pool().find((f) => f.nom.toLowerCase() === String(res.choix).toLowerCase()) || pool()[0];
-      UI.closeSheet();
-      const hote = await avecRoue();
-      const box = hote.querySelector('[data-result]');
-      box.innerHTML = card(found).replace('</h3>', '</h3><div class="rwhy" style="margin-top:10px"><b>Pourquoi ? </b>' + UI.esc(res.pourquoi) + '</div>');
-      bindCard(box, found);
-      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } catch (e) { UI.closeSheet(); UI.echecIA(e, { titre: "Le choix n'a pas pu être fait" }); }
+    } catch (e) { res = null; }
+    UI.closeSheet();
+    const found = res && items.find((f) => f.nom.toLowerCase() === String(res.choix || '').trim().toLowerCase());
+    if (!found) return repli("L'IA n'a pas pu choisir : choix fait sur ton appareil.");
+    return montrerChoix(found, res.pourquoi || 'choisi selon ta journée.');
   }
 
   App.register('foods', { mount: mount });
-  global.FoodRoulette = { mount };
+  /* La carte d'un Délice précis, dans la pop-up de la roue : pour la
+     recherche globale. */
+  async function ouvrir(id) {
+    const f = Store.find('foods', id);
+    if (!f) return;
+    const hote = await avecRoue();
+    const box = hote.querySelector('[data-result]');
+    if (!box) return;
+    box.innerHTML = card(f);
+    bindCard(box, f);
+    if (global.Photos) Photos.hydrate(box);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  global.FoodRoulette = { mount, ouvrir };
 })(window);
