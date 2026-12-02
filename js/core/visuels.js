@@ -413,5 +413,148 @@
       '<img src="' + s + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
   }
 
-  global.Vis = { trouve, activite, src, url, html, norm, KINDS, DISPO, SET, BASE };
+  /* ============================================================
+     Le visuel d'un vêtement
+
+     Une catégorie entière illustrée par une seule image trompait :
+     un sweat à capuche montré par un t-shirt, des derbies par des
+     baskets blanches, un manteau camel par un blouson marine. Les
+     images livrées montrent pourtant bien plus de pièces qu'il n'y
+     a de catégories : le pull torsadé de « oldmoney », le sweat à
+     capuche de « chill », la chemise noire et le perfecto de
+     « soiree », le chino et les mocassins de « tenue »…
+
+     Chaque sous-type pointe donc vers la pièce exacte d'une image,
+     découpée par son cadre [x, y, largeur, hauteur] en fractions de
+     l'image (relevé sur les fichiers, objets détourés). Le sous-type
+     se lit dans le type que l'IA a reconnu, puis dans le nom, et
+     seulement parmi les sous-types de la catégorie de la pièce : une
+     « chemise oxford » reste une chemise, des « oxford » en cuir
+     restent des chaussures.
+     ============================================================ */
+  const PIECES = {
+    tshirt:            ['haut', [0.04, 0.20, 0.44, 0.60]],
+    'tshirt-sport':    ['sport-tenue', [0.05, 0.17, 0.58, 0.64]],
+    chemise:           ['haut', [0.48, 0.18, 0.48, 0.64]],
+    'chemise-blanche': ['tenue', [0.07, 0.05, 0.41, 0.55]],
+    'chemise-sombre':  ['soiree', [0.05, 0.24, 0.42, 0.53]],
+    pull:              ['oldmoney', [0.05, 0.24, 0.52, 0.53]],
+    hoodie:            ['chill', [0.12, 0.04, 0.54, 0.66]],
+    jogging:           ['chill', [0.55, 0.30, 0.33, 0.66]],
+    chino:             ['tenue', [0.51, 0.09, 0.42, 0.84]],
+    short:             ['sport-tenue', [0.67, 0.17, 0.28, 0.39]],
+    perfecto:          ['soiree', [0.47, 0.09, 0.48, 0.82]],
+    blazer:            ['classe', [0.05, 0.09, 0.71, 0.81]],
+    mocassins:         ['oldmoney', [0.59, 0.25, 0.37, 0.53]],
+    running:           ['sport-tenue', [0.61, 0.57, 0.35, 0.26]],
+    cravate:           ['classe', [0.79, 0.51, 0.17, 0.41]],
+    montre:            ['accessoires', [0.11, 0.04, 0.19, 0.92]],
+    ceinture:          ['accessoires', [0.37, 0.46, 0.52, 0.39]],
+    lunettes:          ['accessoires', [0.38, 0.16, 0.51, 0.20]],
+    /* Images entières. */
+    jean: ['bas'], baskets: ['chaussures'], blouson: ['veste'], manteau: ['bien-habille'],
+    chaussettes: ['chaussettes'], 'sous-vetement': ['sous-vetement'], accessoires: ['accessoires'], haut: ['haut']
+  };
+
+  /* Les sous-types d'une catégorie, du plus précis au plus large. */
+  const SOUS_TYPES = {
+    haut: [
+      ['hoodie', /capuche|hoodie|\bhood/], ['hoodie', /sweat/],
+      ['pull', /pull|col roule|cardigan|maille|tricot|torsade|jumper|gilet/],
+      ['chemise', /chemise|oxford|surchemise|flanelle a carreaux|blouse/],
+      ['tshirt-sport', /technique|running|dry ?fit|maillot de sport|brassiere/],
+      ['tshirt', /t ?shirt|tee|debardeur|polo|marcel|\btop\b|henley/]
+    ],
+    bas: [
+      ['jogging', /jogging|survet|pantalon de sport|jogger/],
+      ['short', /short|bermuda/],
+      ['jean', /jean|denim/],
+      ['chino', /chino|pantalon|flanelle|cargo|toile|\blin\b|velours|costume|pince/]
+    ],
+    veste: [
+      ['perfecto', /perfecto|biker|blouson en cuir|veste en cuir|cuir/],
+      ['blazer', /blazer|veste de costume|costume|veston|smoking/],
+      ['manteau', /manteau|caban|pardessus|trench|imper|duffle|loden|redingote/],
+      ['blouson', /blouson|bomber|doudoune|parka|anorak|coupe vent|veste|harrington|teddy/]
+    ],
+    chaussures: [
+      ['running', /running|trail|basket de sport|chaussure de sport|training/],
+      ['baskets', /basket|sneaker|tennis|converse|stan smith|toile/],
+      ['mocassins', /mocassin|loafer|derby|derbies|richelieu|oxford|bottine|boots|botte|chelsea|chaussure de ville|cuir|daim|bateau/]
+    ],
+    accessoire: [
+      ['cravate', /cravate|noeud papillon/], ['montre', /montre/],
+      ['ceinture', /ceinture/], ['lunettes', /lunette/], ['accessoires', /./]
+    ],
+    sousvetement: [['sous-vetement', /./]],
+    chaussettes: [['chaussettes', /./]]
+  };
+  const PAR_DEFAUT = { haut: 'haut', bas: 'jean', chaussures: 'baskets', veste: 'blouson',
+    accessoire: 'accessoires', sousvetement: 'sous-vetement', chaussettes: 'chaussettes' };
+
+  /* Une chemise n'a pas la même allure en blanc, en bleu ou en noir :
+     la couleur principale choisit l'image la plus proche. */
+  function clarte(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  }
+
+  /* `p` : une pièce de la penderie ({ nom, type, slot, couleurs }) ou
+     un simple nom (« chino beige »), avec la catégorie en second
+     argument si on la connaît. */
+  function sousType(p, slot) {
+    const objet = p && typeof p === 'object';
+    const nom = norm(objet ? [p.type, p.nom].filter(Boolean).join(' ') : p);
+    const cat = (objet && p.slot) || slot || null;
+    let s = null;
+    if (cat && SOUS_TYPES[cat]) {
+      const r = SOUS_TYPES[cat].find((x) => x[1].test(nom));
+      s = r ? r[0] : PAR_DEFAUT[cat];
+    } else {
+      /* Sans catégorie (les pièces en texte des idées de l'IA), le nom
+         de la pièce vient en tête en français : « baskets en toile »,
+         « chemise en lin ». Le mot trouvé le plus tôt l'emporte. */
+      let mieux = null;
+      Object.keys(SOUS_TYPES).forEach((c) => SOUS_TYPES[c].forEach((r, i) => {
+        if (r[1].source === '.') return;
+        const m = r[1].exec(nom);
+        if (m && (!mieux || m.index < mieux.i)) mieux = { i: m.index, s: r[0] };
+      }));
+      s = mieux ? mieux.s : 'haut';
+    }
+    if (s === 'chemise') {
+      const l = objet ? clarte((p.couleurs || [])[0]) : null;
+      if (l != null) s = l < 0.3 ? 'chemise-sombre' : (l > 0.86 ? 'chemise-blanche' : 'chemise');
+      else if (/\bblanc/.test(nom)) s = 'chemise-blanche';
+      else if (/\bnoir|anthracite/.test(nom)) s = 'chemise-sombre';
+    }
+    if (s === 'tshirt' && objet && (p.styles || []).length === 1 && p.styles[0] === 'sport') s = 'tshirt-sport';
+    return s;
+  }
+
+  /* Le HTML : l'image entière, ou la pièce découpée dans son image,
+     centrée et contenue dans la case comme une image détourée. */
+  function vetement(p, opts) {
+    opts = opts || {};
+    const st = sousType(p, opts.slot);
+    const def = PIECES[st] || PIECES.haut;
+    const s = src(def[0]);
+    if (!s) return '';
+    const classe = 'vis3d' + (def[1] ? ' vcrop' : '') + (opts.classe ? ' ' + opts.classe : '');
+    if (!def[1]) {
+      return '<span class="' + classe + '" data-piece="' + st + '">' +
+        '<img src="' + s + '" alt="" loading="lazy" decoding="async" draggable="false"></span>';
+    }
+    const x = def[1][0], y = def[1][1], w = def[1][2], h = def[1][3];
+    const pc = (v) => (Math.round(v * 10000) / 100) + '%';
+    return '<span class="' + classe + '" data-piece="' + st + '">' +
+      '<span class="vcrop-in" style="--ar:' + (Math.round(w / h * 1000) / 1000) + '">' +
+        '<img src="' + s + '" alt="" loading="lazy" decoding="async" draggable="false" style="position:absolute;max-width:none;' +
+          'width:' + pc(1 / w) + ';height:' + pc(1 / h) + ';left:' + pc(-x / w) + ';top:' + pc(-y / h) + '">' +
+      '</span></span>';
+  }
+
+  global.Vis = { trouve, activite, src, url, html, vetement, sousType, norm, KINDS, DISPO, SET, BASE };
 })(window);

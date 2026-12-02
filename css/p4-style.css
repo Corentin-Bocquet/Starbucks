@@ -1,0 +1,156 @@
+/* ============================================================
+   Phase 4 : Style (Tenues, Penderie). À fusionner dans
+   components.css.
+   ============================================================ */
+
+/* ---------- La pièce découpée dans une image de la banque ----------
+   La case garde le comportement d'une image détourée (contenue,
+   centrée, ombre portée) ; l'intérieur a les proportions de la pièce
+   et ne laisse voir qu'elle. */
+.vis3d.vcrop { container-type: size; position: relative; filter: drop-shadow(0 10px 18px rgba(0,0,0,.28)); }
+.vcrop-in {
+  position: relative; display: block; overflow: hidden;
+  aspect-ratio: var(--ar, 1);
+  width: min(100cqw, calc(100cqh * var(--ar, 1)));
+}
+.vcrop-in > img { display: block; background: none; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+
+/* Les mini-cartes de la mosaïque : le visuel occupe la place au-dessus
+   du nom, sans jamais passer dessous. */
+.mini .mvis { position: relative; }
+.mini .mvis > .vis3d { position: absolute; inset: 4px 2px 0; width: auto; height: auto; }
+.mini small { position: relative; z-index: 1; }
+.tj-vis .mini small, .tcarte .mini small {
+  max-width: calc(100% - 8px); padding: 2px 8px; border-radius: 999px;
+  background: rgba(10, 12, 18, .34); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+
+/* Le pourquoi tient en trois lignes : la journée, puis deux raisons. */
+.tj-pq { -webkit-line-clamp: 3; }
+
+/* Mes tenues : les moods en une rangée. */
+.kcarrousel.tv2-moods { margin-top: 2px; }
+.kcarrousel.tv2-moods > .kart { aspect-ratio: 4 / 5; }
+
+/* La penderie complète en trois colonnes : le nom sur deux lignes
+   plutôt que trois lettres et des points. */
+.kgrille.trois .kart { padding: 10px; }
+.kgrille.trois .kart .tx b {
+  font-size: 13px; line-height: 1.2; white-space: normal;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.kgrille.trois .kart .tx small { font-size: 11px; }
+
+/* ---------- La laverie ---------- */
+.lv-pastille {
+  position: absolute; z-index: 4; top: 9px; right: 9px;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .02em; color: #fff;
+  background: rgba(14, 16, 22, .55); -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.1);
+  pointer-events: none;
+}
+.kart.sale .vis, .pcarte.sale .pvis, .tcarte .mini.sale .mvis, .pc.sale .ph > :not(.lv-pastille) { opacity: .55; filter: saturate(.4); }
+.pcarte { position: relative; }
+.pc .ph { position: relative; }
+.pc .ph .vis3d { width: 86%; height: 86%; }
+.pc .lv-pastille { top: 5px; right: 5px; left: 5px; padding: 2px 0; font-size: 9.5px; text-align: center; }
+
+.panel.lv-ligne {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 14px; padding: 6px 8px 6px 6px; border-radius: 22px;
+}
+.lv-ouvrir {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 12px;
+  padding: 0 6px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.lv-ouvrir:active { opacity: .75; }
+.lv-ic {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.lv-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lv-tx b { font-size: 14.5px; font-weight: 720; }
+.lv-tx small { font-size: 12.5px; color: var(--muted); }
+.lv-chev { flex: none; display: grid; color: var(--faint); }
+.lv-ligne > .btn { flex: none; min-height: 40px; }
+
+.lv-feuille .list { margin-bottom: 14px; }
+.lv-feuille .rowitem { gap: 12px; min-height: 60px; }
+.lv-mini {
+  flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface-3) 60%, transparent); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.lv-mini .vis3d { width: 38px; height: 38px; }
+.lv-nom { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lv-nom b { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-nom small { font-size: 12.5px; color: var(--muted); }
+.lv-feuille .rowitem > .btn { flex: none; min-height: 40px; }
+.lv-pas { flex: none; display: flex; align-items: center; gap: 6px; }
+.lv-pas .btn { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 50%; }
+.lv-pas b { min-width: 24px; text-align: center; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.lv-vide, .lv-aide { font-size: 13px; line-height: 1.45; margin: 0 0 16px; }
+.lv-aide { margin: -4px 0 0; font-size: 12.5px; }
+.lv-feuille > .btn.block { margin-bottom: 20px; }
+
+/* ---------- La fiche d'un vêtement ---------- */
+.vv-tete {
+  position: relative; height: 220px; display: grid; place-items: center;
+  margin: 0 0 4px; border-radius: 30px 30px 0 0;
+  background: radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, var(--surface-3) 80%, transparent), transparent 75%);
+}
+.vv-vis { display: block; width: 170px; height: 170px; }
+.vv-vis .vis3d { width: 100%; height: 100%; }
+.vv-sans {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+}
+.vv-fiche .vv-note { font-size: 12.5px; color: var(--muted); margin: 8px 2px 0; line-height: 1.4; }
+.repli.vv-details { margin-top: 20px; }
+.repli.vv-details > summary .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.repli.vv-details .rcorps > .ftitre:first-child { margin-top: 4px; }
+.repli.vv-details .field:last-child { margin-bottom: 0; }
+
+/* ---------- Idées de tenues : les pièces avec leur visuel ---------- */
+.tv2-pieces i { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; max-width: 100%; }
+.tv2-pv {
+  flex: none; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.tv2-pv .vis3d { width: 24px; height: 24px; filter: none; }
+.tv2-pv .vis3d > img { filter: none; }
+.tv2-pv.photo img { width: 100%; height: 100%; object-fit: cover; }
+.tv2-info .btn + .btn { margin-top: 0; }
+
+/* ---------- La tenue de la météo (état vide) ---------- */
+.tenuebase .pv .vis3d { width: 100%; height: 100%; }
+
+/* ---------- Thème sombre : le verre des nouveaux éléments ---------- */
+:root[data-theme="dark"] .lv-ic, :root[data-theme="dark"] .lv-mini {
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+}
+:root[data-theme="dark"] .vv-tete {
+  background: radial-gradient(90% 80% at 50% 30%, rgba(255,255,255,.12), rgba(255,255,255,0) 72%);
+}
+:root[data-theme="dark"] .tv2-pv { background: rgba(255,255,255,.1); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .lv-ic, :root:not([data-theme="light"]) .lv-mini {
+    background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+    box-shadow: inset 0 1px 1px rgba(255,255,255,.25), inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+}
+
+/* La couleur d'une pièce sans photo, en pastille : deux pièces qui
+   partagent un visuel de banque se distinguent d'un coup d'œil. */
+.pc-coul {
+  position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255,255,255,.85), 0 1px 4px rgba(0,0,0,.35);
+}
+
+/* La penderie vide : une phrase qui dit quoi faire. */
+.tv2-intro { font-size: 13.5px; line-height: 1.45; margin: -4px 0 14px; }
+
+/* Dans les cartes de pièces, la pièce reste au-dessus de son nom. */
+.kart .vis .vis3d.vcrop.fond { inset: 8% 10% 32%; }
+.kgrille.trois .kart .vis .vis3d.fond { inset: 8% 10% 40%; }

@@ -142,36 +142,108 @@
      touché. */
   async function preparerLeJour(el) {
     const snap = Ctx.snapshot().catch(() => null);
-    const premier = await Promise.race([snap, new Promise((r) => setTimeout(() => r(null), 3000))]);
+    const tout = Promise.all([snap, chargerHeures().catch(() => null)]);
+    const premier = await Promise.race([tout, new Promise((r) => setTimeout(() => r(null), 3000))]);
     if (root !== el || !el.isConnected) return;
-    if (premier) ctx = premier;
+    if (premier && premier[0]) ctx = premier[0];
     render();
     choisirLeJour();
     if (premier) return;
-    const full = await snap;
-    if (!full || root !== el || !el.isConnected) return;
-    ctx = full;
+    const full = await tout;
+    if (root !== el || !el.isConnected) return;
+    if (full[0]) ctx = full[0];
     render();
-    if (full.weather) choisirLeJour();
+    if ((full[0] && full[0].weather) || full[1]) choisirLeJour();
   }
+
+  /* ============================================================
+     La météo heure par heure
+
+     Le relevé de l'instant ne suffit pas : 13 degrés à dix heures,
+     6 degrés et la pluie à dix-sept heures, et la tenue choisie le
+     matin ne tient plus le soir. On lit les heures qui restent dans
+     la journée (Open-Meteo, sans clé), gardées sur l'appareil 45
+     minutes. Sans réseau, la dernière lecture du jour sert encore ;
+     sans aucune, on s'en tient au relevé de l'instant.
+     ============================================================ */
+  const CODES_NEIGE = [71, 73, 75, 77, 85, 86];
+  const cleHeures = (p) => '_wxh:' + p.lat.toFixed(2) + ',' + p.lon.toFixed(2);
+
+  function heuresEnCache() {
+    try {
+      const c = Store.get(cleHeures(Ctx.place()), null);
+      return c && c.day === UI.day.today() && Array.isArray(c.rows) && Date.now() - c.at < 6 * 3600e3 ? c : null;
+    } catch (e) { return null; }
+  }
+
+  async function chargerHeures() {
+    if (!Store.get('useWeather', true)) return null;
+    const p = Ctx.place();
+    const c = heuresEnCache();
+    if (c && Date.now() - c.at < 45 * 60e3) return c;
+    const base = (global.EVER_CONFIG && EVER_CONFIG.weatherApi) || 'https://api.open-meteo.com/v1/forecast';
+    try {
+      const r = await fetch(base + '?latitude=' + p.lat + '&longitude=' + p.lon +
+        '&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code&timezone=auto&forecast_days=1');
+      if (!r.ok) throw new Error('météo');
+      const h = (await r.json()).hourly || {};
+      if (!Array.isArray(h.time)) throw new Error('météo');
+      const day = UI.day.today();
+      const col = (k, i) => Array.isArray(h[k]) && h[k][i] != null ? Math.round(h[k][i]) : null;
+      const rows = [];
+      h.time.forEach((t, i) => {
+        if (String(t).slice(0, 10) !== day || col('temperature_2m', i) == null) return;
+        rows.push([Number(String(t).slice(11, 13)), col('temperature_2m', i), col('apparent_temperature', i),
+          col('precipitation_probability', i), col('weather_code', i)]);
+      });
+      if (!rows.length) throw new Error('météo');
+      const v = { at: Date.now(), day: day, rows: rows };
+      Store.set(cleHeures(p), v);
+      return v;
+    } catch (e) { return c; }
+  }
+
+  /* Le reste de la journée, de l'heure en cours à 22 h : la
+     température maintenant, la plus basse et la plus haute avec leur
+     heure, le ressenti le plus bas, la première heure de pluie. */
+  function journee() {
+    const c = heuresEnCache();
+    if (!c) return null;
+    const hNow = new Date().getHours();
+    const l = c.rows.filter((r) => r[0] >= hNow && r[0] <= 22);
+    if (l.length < 2) return null;
+    let min = l[0], max = l[0];
+    l.forEach((r) => { if (r[1] < min[1]) min = r; if (r[1] > max[1]) max = r; });
+    const pl = l.find((r) => (r[3] != null && r[3] >= 50) || (r[4] != null && r[4] >= 51));
+    return {
+      heure: hNow, now: l[0][1], min: min[1], minH: min[0], max: max[1], maxH: max[0],
+      appMin: Math.min.apply(null, l.map((r) => r[2] != null ? r[2] : r[1])),
+      pluieH: pl ? pl[0] : null, neige: !!(pl && CODES_NEIGE.indexOf(pl[4]) >= 0)
+    };
+  }
+  const moment = (h) => h >= 18 ? 'ce soir' : (h >= 12 ? 'cet après-midi' : 'ce matin');
 
   /* Ce qui, dans la météo, change la tenue : la température par
      tranches de trois degrés et le ciel, réduit à ce qui s'habille
-     (sec, pluie, neige). Nuageux ou clair ne change rien à la
-     tenue : avant, ce seul passage relançait l'IA et les cinq
-     cartes changeaient sous les yeux. */
+     (sec, pluie, neige), pluie annoncée plus tard comprise. Nuageux
+     ou clair ne change rien à la tenue : avant, ce seul passage
+     relançait l'IA et les cartes changeaient sous les yeux. */
   const pluvieux = (wx) => !!wx && (['pluie', 'orage', 'neige'].indexOf(wx.kind) >= 0 ||
     (wx.rainProb != null && wx.rainProb >= 60));
-  const cielTenue = (wx) => !pluvieux(wx) ? 'sec' : (wx.kind === 'neige' ? 'neige' : 'pluie');
-  function empreinteMeteo(wx) {
-    if (!wx || wx.temp == null) return 'sans';
-    return (Math.floor(wx.temp / 3) * 3) + '|' + cielTenue(wx);
+  const cielJour = (c) => !c.pluie ? 'sec'
+    : ((c.wx && c.wx.kind === 'neige') || (c.jr && c.jr.neige) ? 'neige' : 'pluie');
+  function empreinteMeteo(c) {
+    if (!c.wx || c.wx.temp == null) return 'sans';
+    return (Math.floor(c.wx.temp / 3) * 3) + '|' + cielJour(c);
   }
-  /* La météo du cache vaut-elle encore ? Même ciel, et moins de
-     trois degrés d'écart avec la température qui a servi : un degré
-     de plus à la frontière d'une tranche ne recompose rien. Lit aussi
+  /* La météo du cache vaut-elle encore ? Même ciel, moins de trois
+     degrés d'écart avec la température qui a servi, et la même
+     fraîcheur du soir à trois degrés près : un degré de plus à la
+     frontière d'une tranche ne recompose rien. Un choix fait avant
+     l'arrivée des heures est refait une fois qu'on les a. Lit aussi
      l'ancienne empreinte « tranche|ciel|p ou s ». */
-  function memeMeteo(jour, wx) {
+  function memeMeteo(jour, c) {
+    const wx = c.wx;
     if (!wx || wx.temp == null) return true;           /* rien de mieux à proposer */
     if (!jour.meteo || jour.meteo === 'sans') return false;
     const bits = String(jour.meteo).split('|');
@@ -181,7 +253,9 @@
       if (temp == null) temp = Number(bits[0]) * 3;
     }
     if (temp == null) temp = Number(bits[0]) + 1;
-    return ciel === cielTenue(wx) && Math.abs(wx.temp - temp) < 3;
+    if (c.jr && jour.bas == null) return false;
+    if (c.jr && Math.abs(jour.bas - c.bas) >= 3) return false;
+    return ciel === cielJour(c) && Math.abs(wx.temp - temp) < 3;
   }
 
   /* La sous-navigation de Style : le segment Tenues (la tenue du
@@ -336,7 +410,7 @@
       '<h3 class="tj-soustitre">En attendant, la tenue de la météo</h3>' +
       '<p class="muted" style="font-size:13px;margin:0 0 12px">' + UI.esc(conseil) + '</p>' +
       '<div class="tenuebase">' + slots.map((x) =>
-        '<div class="piece"><span class="pv">' + (global.Ic ? Ic.balise(x[0] === 'manteau' ? 'manteau' : x[0]) : '') + '</span>' +
+        '<div class="piece"><span class="pv">' + Vis.vetement(r.p[x[0]], { slot: x[0] === 'manteau' ? 'veste' : x[0] }) + '</span>' +
         '<small>' + x[1] + '</small><b>' + UI.esc(r.p[x[0]]) + '</b></div>').join('') + '</div>' +
       '<p class="muted" style="font-size:12px;margin-top:10px" data-manque>' +
         UI.esc(manque || 'Ajoute trois vêtements en photo, puis enregistre tes tenues : EVER choisira parmi elles.') + '</p>' +
@@ -387,6 +461,29 @@
     ? t.items.map((id) => garments().find((g) => g.id === id)).filter(Boolean)
     : (t.pieces || [])).filter(Boolean);
 
+  /* ============================================================
+     La laverie
+
+     Chaque pièce est propre ou au sale. « Je la porte » compte un
+     port pour chacune des pièces de la tenue ; au bout du nombre de
+     ports de sa catégorie (un pour un haut, trois pour un bas,
+     jamais pour des chaussures), elle part au sale. « Lessive
+     faite » remet tout au propre. La tenue du jour écarte les tenues
+     dont une pièce est au sale, et le dit.
+     ============================================================ */
+  const SEUILS_DEFAUT = { haut: 1, bas: 3, veste: 0, chaussures: 0, accessoire: 0, sousvetement: 1, chaussettes: 1 };
+  function seuils() {
+    const s = Object.assign({}, SEUILS_DEFAUT, Store.get('lessiveSeuils', null) || {});
+    Object.keys(s).forEach((k) => { s[k] = Math.max(0, Math.min(20, Math.round(Number(s[k]) || 0))); });
+    return s;
+  }
+  const seuilDe = (g) => seuils()[g && g.slot] || 0;
+  const estSale = (g) => !!(g && typeof g === 'object' && g.sale);
+  const texteports = (n) => n + ' port' + (n > 1 ? 's' : '') + ' depuis la lessive';
+  const maj1 = (t) => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+  const salesDe = (o) => piecesDe(o).filter(estSale);
+  const garmentsSales = () => garments().filter(estSale);
+
   /* L'empreinte d'une tenue : ses vêtements, triés, ou à défaut ses
      pièces inventées. Deux tenues de même empreinte sont la même
      tenue, quel que soit leur nom. */
@@ -409,13 +506,20 @@
 
   const court = (n) => { const x = String(n || '').trim(); return x.length > 22 ? x.slice(0, 21) + '…' : x; };
 
+  /* Le visuel d'une pièce sans photo : la pièce exacte de la banque
+     (un sweat à capuche, des derbies, un trench), pas l'image de sa
+     catégorie. Le même partout : mosaïque, fiche, éditeur, penderie,
+     idées de l'IA et tenue de la météo. */
+  const visuelPiece = (g, classe) => typeof g === 'string'
+    ? Vis.vetement(g, { classe: classe })
+    : Vis.vetement(g, { slot: g.slot || devinerSlot(g.nom), classe: classe });
+
   function miniPiece(g) {
     const nom = typeof g === 'string' ? g : g.nom;
-    const slot = typeof g === 'string' ? devinerSlot(g) : (g.slot || devinerSlot(g.nom));
     const aPhoto = typeof g !== 'string' && (g.photo || g.photoUrl);
-    return '<span class="mini">' +
+    return '<span class="mini' + (estSale(g) ? ' sale' : '') + '">' +
       '<span class="mvis' + (aPhoto ? ' photo' : '') + '">' +
-        (aPhoto ? Photos.img(g, 'photo') : Vis.html(SLOT_VIS[slot] || 'haut')) + '</span>' +
+        (aPhoto ? Photos.img(g, 'photo') : visuelPiece(g)) + '</span>' +
       '<small>' + UI.esc(court(nom)) + '</small></span>';
   }
 
@@ -431,9 +535,11 @@
     const nom = typeof g === 'string' ? g : g.nom;
     const slot = typeof g === 'string' ? devinerSlot(g) : (g.slot || devinerSlot(g.nom));
     const aPhoto = typeof g !== 'string' && (g.photo || g.photoUrl);
-    return '<div class="pcarte">' +
+    const sale = estSale(g);
+    return '<div class="pcarte' + (sale ? ' sale' : '') + '">' +
       '<span class="pvis' + (aPhoto ? ' photo' : '') + '">' +
-        (aPhoto ? Photos.img(g, 'photo') : Vis.html(SLOT_VIS[slot] || 'haut')) + '</span>' +
+        (aPhoto ? Photos.img(g, 'photo') : visuelPiece(g)) + '</span>' +
+      (sale ? '<span class="lv-pastille">Au sale</span>' : '') +
       '<span class="ptx"><small>' + UI.esc(slotName(slot)) + '</small><b>' + UI.esc(nom) + '</b></span>' +
     '</div>';
   }
@@ -536,19 +642,30 @@
     return SAISON_IDS.filter((s) => l.indexOf(s) >= 0);
   }
 
+  /* Le contexte du jour. `ressenti` est celui de l'instant, `bas` le
+     plus frais qui reste dans la journée (le soir), `pluie` vaut aussi
+     pour une pluie annoncée plus tard : la tenue doit tenir jusqu'au
+     soir. */
   function contexteJour() {
     const wx = meteoConnue();
     const saison = UI.day.season();
     const ressenti = wx ? (wx.feels != null ? wx.feels : wx.temp)
       : ({ hiver: 4, automne: 12, printemps: 15, ete: 25 })[saison];
+    const jr = wx ? journee() : null;
+    const bas = jr ? Math.min(ressenti, jr.appMin) : ressenti;
     const md = moodDuJour();
-    return { saison: saison, wx: wx, ressenti: ressenti, pluie: pluvieux(wx), valables: saisonsValables(saison, ressenti),
+    return { saison: saison, wx: wx, jr: jr, ressenti: ressenti, bas: bas,
+      pluie: pluvieux(wx) || !!(jr && jr.pluieH != null), valables: saisonsValables(saison, ressenti),
       mood: md.mood, moodSource: md.source, agenda: md.titre || null, now: Date.now() };
   }
 
   const cibleChaleur = (t) => t >= 26 ? 1 : t >= 20 ? 2 : t >= 13 ? 3 : t >= 5 ? 4 : 5;
+  /* La chaleur visée : celle de l'instant, tirée vers le soir quand la
+     journée se rafraîchit nettement. */
+  const cibleJour = (c) => cibleChaleur(c.bas <= c.ressenti - 4 ? (c.ressenti + c.bas) / 2 : c.ressenti);
   const chaleurTenue = (o) => moyenne(piecesDe(o).map(chaleurPiece).filter((v) => v != null));
-  const aUneVeste = (o) => piecesDe(o).some((p) => slotDe(p) === 'veste');
+  const vesteDe = (o) => piecesDe(o).find((p) => slotDe(p) === 'veste') || null;
+  const aUneVeste = (o) => !!vesteDe(o);
   const estDeSaison = (o, c) => saisonsDe(o).some((s) => c.valables.indexOf(s) >= 0);
   const joursDepuis = (t, now) => t ? Math.floor(((now || Date.now()) - t) / 864e5) : null;
 
@@ -559,9 +676,10 @@
     else s -= 60;
 
     const ch = chaleurTenue(o);
-    if (ch != null) s -= Math.abs(ch - cibleChaleur(c.ressenti)) * 12;
+    if (ch != null) s -= Math.abs(ch - cibleJour(c)) * 12;
     const veste = aUneVeste(o);
-    if (c.ressenti < 10 && !veste) s -= 20;
+    if (Math.min(c.ressenti, c.bas) < 10 && !veste) s -= 20;
+    if (c.bas <= c.ressenti - 5 && !veste) s -= 12;
     if (c.ressenti >= 24 && piecesDe(o).some((p) => slotDe(p) === 'veste' && (chaleurPiece(p) || 3) >= 4)) s -= 25;
     if (c.pluie) {
       if (piecesDe(o).some((p) => p && p.pluie === true)) s += 12;
@@ -577,7 +695,7 @@
   /* Les tenues candidates, de la meilleure à la moins bonne. */
   function classer(c) {
     const l = outfits().filter((o) => piecesDe(o).length)
-      .map((o) => ({ o: o, s: preScore(o, c), ok: estDeSaison(o, c) }));
+      .map((o) => ({ o: o, s: preScore(o, c), ok: estDeSaison(o, c), sale: salesDe(o).length > 0 }));
     const enSaison = l.filter((x) => x.ok);
     let garde = enSaison.length ? enSaison : l;
     /* Un mood choisi à la main restreint le choix : demander « Chill »
@@ -587,41 +705,122 @@
       const duMood = garde.filter((x) => moodsDe(x.o).indexOf(c.mood) >= 0);
       if (duMood.length) garde = duMood;
     }
+    /* Une tenue dont une pièce est au sale attend la lessive, tant
+       qu'il reste une tenue propre. */
+    const propres = garde.filter((x) => !x.sale);
+    if (propres.length) garde = propres;
     return garde.sort((a, b) => b.s - a.s).map((x) => x.o);
   }
 
-  /* Pourquoi cette tenue, en une ligne, sans l'IA. */
-  function raisonLocale(o, c) {
-    const wx = c.wx;
-    const tete = wx ? wx.temp + '°, ressenti ' + (wx.feels != null ? wx.feels : wx.temp) + '°'
-      : 'Saison ' + (NOMS_SAISON_ADJ[c.saison] || '').replace(/^de |^d'/, '');
-    const r = [];
-    const ch = chaleurTenue(o), cible = cibleChaleur(c.ressenti);
-    if (c.ressenti < 10 && !aUneVeste(o)) r.push('ajoute un manteau');
-    if (c.pluie && aUneVeste(o)) r.push(wx && wx.kind === 'neige' ? 'une veste pour la neige' : 'une veste pour la pluie');
-    if (ch != null && cible >= 4 && ch >= 3.4) r.push('des pièces chaudes');
-    else if (ch != null && cible <= 2 && ch <= 2.2) r.push('des matières légères');
-    else if (ch != null && Math.abs(ch - cible) <= 0.8) r.push('la bonne épaisseur');
-    if (c.mood && moodsDe(o).indexOf(c.mood) >= 0) {
-      r.push(c.moodSource === 'agenda' && c.agenda ? 'pour « ' + court(c.agenda) + ' »' : 'ton mood ' + moodName(c.mood));
+  /* ============================================================
+     Pourquoi cette tenue, sans l'IA
+
+     D'abord la journée en une ligne (« 13° puis 6° ce soir, pluie
+     vers 17 h »), puis deux raisons au plus, toutes sur le même
+     modèle « ce qui compte : la pièce qui y répond ». Une raison ne
+     nomme que des pièces de la tenue, ou de la penderie quand il en
+     manque une pour tenir la journée ; jamais une pièce inventée.
+     ============================================================ */
+  const minus = (t) => t ? t.charAt(0).toLowerCase() + t.slice(1) : '';
+  /* Le nom d'une pièce dans une phrase : en minuscule, coupé à un mot
+     entier, jamais au milieu d'un mot ni sur « en » ou « de ». */
+  function nomPiece(p) {
+    let t = String(typeof p === 'string' ? p : (p && p.nom) || 'pièce').trim();
+    if (t.length > 28) {
+      t = t.slice(0, 28).replace(/\s+\S*$/, '');
+      t = t.replace(/\s+(en|de|du|des|à|a|au|et|avec|d'|l')$/i, '');
     }
+    return minus(t);
+  }
+
+  function teteMeteo(c) {
+    let jr = c.jr;
+    const wx = c.wx;
+    if (jr) {
+      const now = wx && wx.temp != null ? wx.temp : jr.now;
+      jr = Object.assign({}, jr, { now: now });
+      let t = now + '°';
+      if (jr.min <= jr.now - 4) t += ' puis ' + jr.min + '° ' + moment(jr.minH);
+      else if (jr.max >= jr.now + 4) t += ', ' + jr.max + '° ' + moment(jr.maxH);
+      if (jr.pluieH != null) {
+        const ciel = jr.neige ? 'neige' : 'pluie';
+        t += jr.pluieH <= jr.heure ? ', ' + ciel : ', ' + ciel + ' vers ' + jr.pluieH + ' h';
+      }
+      return t;
+    }
+    if (wx) return wx.temp + '°, ressenti ' + (wx.feels != null ? wx.feels : wx.temp) + '°' + (c.pluie ? ', pluie annoncée' : '');
+    return (NOMS_SAISON[c.saison] || 'Saison') + ', sans météo';
+  }
+
+  /* Les tenues écartées parce qu'une pièce est au sale, et qui
+     seraient passées devant celle-ci. */
+  function noteLessive(o, c) {
+    if (salesDe(o).length) return '';
+    const ref = preScore(o, c);
+    const devant = outfits().filter((x) => x.id !== o.id && piecesDe(x).length && salesDe(x).length &&
+      estDeSaison(x, c) && (!c.mood || c.moodSource !== 'choix' || moodsDe(x).indexOf(c.mood) >= 0) && preScore(x, c) > ref);
+    if (!devant.length) return '';
+    return devant.length === 1 ? '« ' + court(devant[0].nom || 'Tenue') + ' » attend la lessive.'
+      : devant.length + ' tenues attendent la lessive.';
+  }
+
+  /* Une veste propre de la penderie qui tiendrait le soir, à
+     ajouter à une tenue qui n'en a pas. */
+  function vesteAAjouter(c) {
+    const l = bySlot('veste').filter((g) => !estSale(g));
+    if (!l.length) return null;
+    const cible = cibleChaleur(c.bas);
+    return l.slice().sort((a, b) => ((c.pluie && b.pluie ? 1 : 0) - (c.pluie && a.pluie ? 1 : 0)) ||
+      (Math.abs((Number(a.chaleur) || 3) - cible) - Math.abs((Number(b.chaleur) || 3) - cible)))[0];
+  }
+
+  function raisonLocale(o, c) {
+    const r = [];
+    const pieces = piecesDe(o);
+    const veste = pieces.find((p) => slotDe(p) === 'veste' && p && p.pluie === true) || vesteDe(o);
+    const froid = Math.min(c.ressenti, c.bas) < 10;
+    const soir = c.bas <= c.ressenti - 4;
+    const sales = salesDe(o);
+
+    if (sales.length) r.push('Seule option, même au sale : ' + nomPiece(sales[0]) + '.');
+    if (veste && (c.pluie || froid || soir)) {
+      const pour = c.pluie && (froid || soir) ? 'Pour la pluie et le soir'
+        : c.pluie ? 'Contre la ' + (cielJour(c) === 'neige' ? 'neige' : 'pluie')
+        : soir ? 'Pour la fraîcheur du soir' : 'Contre le froid';
+      r.push(pour + ' : ' + nomPiece(veste) + '.');
+    } else if (!veste && (froid || soir || c.pluie)) {
+      const v = vesteAAjouter(c);
+      if (v) r.push('À ajouter pour ' + (c.pluie && (froid || soir) ? 'la pluie et le soir' : c.pluie ? 'la pluie' : 'le soir') + ' : ' + nomPiece(v) + '.');
+    }
+    if (c.mood && moodsDe(o).indexOf(c.mood) >= 0) {
+      r.push(c.moodSource === 'agenda' && c.agenda ? 'Pour « ' + court(c.agenda) + ' ».' : 'Ton mood du jour : ' + moodName(c.mood) + '.');
+    }
+    const lessive = noteLessive(o, c);
+    if (lessive) r.push(lessive);
+
+    const ch = chaleurTenue(o), cible = cibleJour(c);
+    if (ch != null && cible >= 4 && ch >= 3.4) {
+      const chaude = pieces.filter((p) => slotDe(p) !== 'veste' && (chaleurPiece(p) || 0) >= 4)[0];
+      r.push(chaude ? 'Bien au chaud : ' + nomPiece(chaude) + '.' : 'Des pièces chaudes pour la journée.');
+    } else if (ch != null && cible <= 2 && ch <= 2.2) r.push('Des matières légères pour la chaleur.');
+    else if (ch != null && Math.abs(ch - cible) <= 0.8) r.push('La bonne épaisseur pour la journée.');
+
     const j = joursDepuis(o.porteLe, c.now);
-    if (j != null && j >= 10) r.push('pas portée depuis ' + j + ' jours');
-    else if (!o.porteLe && r.length < 2) r.push('jamais portée encore');
-    if (o.favori && r.length < 2) r.push('une de tes préférées');
+    if (j != null && j >= 10) r.push('Pas portée depuis ' + j + ' jours.');
+    else if (o.favori) r.push('Une de tes préférées.');
+    else if (!o.porteLe) r.push('Pas encore portée.');
     if (!r.length) {
       const s = saisonsDe(o).filter((x) => c.valables.indexOf(x) >= 0);
-      r.push(toutesSaisons(saisonsDe(o)) || !s.length ? 'elle va en toute saison' : 'une tenue ' + NOMS_SAISON_ADJ[s[0]]);
+      r.push(toutesSaisons(saisonsDe(o)) || !s.length ? 'Elle va en toute saison.' : 'Une tenue ' + NOMS_SAISON_ADJ[s[0]] + '.');
     }
-    const l = r.slice(0, 2);
-    return tete + ' : ' + (l.length > 1 ? l[0] + ' et ' + l[1] : l[0]) + '.';
+    return teteMeteo(c) + '. ' + r.slice(0, 2).join(' ');
   }
 
   /* Ce qui, dans mes tenues, change le choix : la liste, leurs moods,
      leurs saisons et leurs pièces. Pas la date du dernier port. */
   function empreinteTenues() {
     const txt = outfits().map((o) => o.id + ':' + moodsDe(o).join(',') + ':' + saisonsDe(o).join(',') + ':' +
-      piecesDe(o).length + ':' + (o.favori ? 1 : 0)).join('|');
+      piecesDe(o).length + ':' + (o.favori ? 1 : 0) + ':' + salesDe(o).length).join('|');
     let h = 5381;
     for (let i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) | 0;
     return String(h >>> 0);
@@ -641,18 +840,19 @@
     if ((j.mood || null) !== (c.mood || null)) return false;
     if (j.tenues !== empreinteTenues()) return false;
     if (j.touche) return true;
-    return memeMeteo(j, c.wx);
+    return memeMeteo(j, c);
   }
 
   function nouveauJour(c, ordre, avant) {
     return {
-      v: CACHE_V, day: UI.day.today(), meteo: empreinteMeteo(c.wx),
+      v: CACHE_V, day: UI.day.today(), meteo: empreinteMeteo(c), bas: c.jr ? c.bas : null,
       temp: c.wx && c.wx.temp != null ? c.wx.temp : null,
       mood: c.mood || null, tenues: empreinteTenues(),
       ordre: ordre.map((o) => o.id), idx: 0, source: 'local', pourquoi: {},
       porte: avant ? avant.porte || null : null,
       porteEntree: avant ? avant.porteEntree || null : null,
-      porteAvant: avant ? avant.porteAvant || null : null
+      porteAvant: avant ? avant.porteAvant || null : null,
+      porteLinge: avant ? avant.porteLinge || null : null
     };
   }
 
@@ -676,16 +876,19 @@
       (wx ? 'Météo : ' + wx.temp + ' degrés, ressenti ' + (wx.feels != null ? wx.feels : wx.temp) + '°, ' + String(wx.text || '').toLowerCase() +
         (wx.tmin != null && wx.tmax != null ? ', entre ' + wx.tmin + ' et ' + wx.tmax + ' degrés dans la journée' : '') +
         (wx.rainProb != null ? ', ' + wx.rainProb + ' % de risque de pluie' : '') + '.\n' : 'Météo inconnue.\n') +
+      (c.jr ? 'Heure par heure : ' + teteMeteo(c) + '. La tenue doit tenir toute la journée, jusqu\'au soir.\n' : '') +
       'Saison : ' + c.saison + ' (saisons qui conviennent : ' + c.valables.join(', ') + ').\n' +
       (c.mood ? 'Mood voulu : ' + moodName(c.mood) + (c.agenda ? ' (agenda : « ' + c.agenda + ' »)' : '') + '.\n' : 'Pas de mood imposé.\n') +
       '\nMes tenues, triées par un premier score local (la première est la mieux notée) :\n' +
       top.map(ligne).join('\n') + '\n\n' +
       "Priorités, dans l'ordre : la météo et la saison (jamais une tenue légère par le froid, ni une tenue chaude par " +
-      "la chaleur), puis le mood voulu, puis la variété (évite une tenue portée ces sept derniers jours). " +
+      "la chaleur, et de quoi couvrir la pluie ou la fraîcheur du soir), puis le mood voulu, puis la variété " +
+      "(évite une tenue portée ces sept derniers jours). Ne conseille aucune pièce absente de la tenue. " +
       "Le pourquoi tient en une ligne de moins de 90 caractères, sans tiret. Réponds en français.";
   }
 
   const propre = (t) => String(t || '').replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const phrase = (t) => !t ? t : t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?…]$/.test(t) ? '' : '.');
   const delai = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error('TIMEOUT')), ms));
 
   async function choisirLeJour(force) {
@@ -718,7 +921,7 @@
         if (ids.indexOf(id) >= 0) {
           jour.ordre = [id].concat(jour.ordre.filter((x) => x !== id));
           jour.source = 'ia';
-          if (res.pourquoi) jour.pourquoi[id] = propre(res.pourquoi);
+          if (res.pourquoi) jour.pourquoi[id] = phrase(propre(res.pourquoi));
         }
       } catch (e) {
         if (jeton !== jetonJour) return;
@@ -744,7 +947,12 @@
     }
     if (!ordre.length && !porte) return null;
     const o = porte || ordre[idx % ordre.length];
-    const pq = (j && j.pourquoi && j.pourquoi[o.id]) || raisonLocale(o, c);
+    /* Le pourquoi de l'IA ne connaît pas la laverie : on ajoute la
+       tenue écartée, s'il y en a une. */
+    const ia = j && j.pourquoi && j.pourquoi[o.id];
+    const sale = salesDe(o);
+    const note = !ia || porte ? '' : sale.length ? 'Seule option, même au sale : ' + nomPiece(sale[0]) + '.' : noteLessive(o, c);
+    const pq = ia ? ia + (note ? ' ' + note : '') : raisonLocale(o, c);
     return { o: o, c: c, j: j, porte: !!porte, pourquoi: pq, n: ordre.length,
       suivantes: ordre.filter((x) => x.id !== o.id) };
   }
@@ -778,12 +986,27 @@
       items: (o.items || []).slice(), moods: moodsDe(o) });
     const entree = (Store.history('tenue', 1)[0] || {}).id || null;
     const avantPort = { porteLe: o.porteLe || null, nbPorte: Number(o.nbPorte) || 0 };
+    /* La laverie : un port de plus pour chaque pièce, et au sale au
+       bout du nombre de ports de sa catégorie. L'état d'avant est
+       gardé pour « Annuler » et « Changer de tenue ». */
+    const linge = {};
+    let auSale = 0;
+    (o.items || []).forEach((gid) => {
+      const g = Store.find('garments', gid);
+      if (!g || linge[gid]) return;
+      linge[gid] = { ports: Number(g.ports) || 0, sale: !!g.sale };
+      const n = linge[gid].ports + 1, seuil = seuilDe(g);
+      const sale = linge[gid].sale || (seuil > 0 && n >= seuil);
+      if (sale && !linge[gid].sale) auSale++;
+      Store.put('garments', gid, { ports: n, sale: sale });
+    });
     Store.put('outfits', o.id, { porteLe: Date.now(), nbPorte: avantPort.nbPorte + 1 });
-    Object.assign(j2, { porte: o.id, porteEntree: entree, porteAvant: avantPort, touche: true });
+    Object.assign(j2, { porte: o.id, porteEntree: entree, porteAvant: avantPort, porteLinge: linge, touche: true });
     Store.set('tenuesJour', j2);
     UI.haptic('success');
     render();
-    UI.toast('Notée : « ' + court(o.nom || 'Tenue') + ' » aujourd\'hui', 5000,
+    UI.toast('Notée : « ' + court(o.nom || 'Tenue') + ' »' +
+      (auSale ? ', ' + auSale + ' pièce' + (auSale > 1 ? 's' : '') + ' au sale' : ' aujourd\'hui'), 5000,
       { label: 'Annuler', fn: () => { annulerPort(); render(); } });
   }
 
@@ -792,7 +1015,10 @@
     if (!j || !j.porte) return;
     if (j.porteEntree) Store.del('history', j.porteEntree);
     if (j.porteAvant && Store.find('outfits', j.porte)) Store.put('outfits', j.porte, j.porteAvant);
-    Object.assign(j, { porte: null, porteEntree: null, porteAvant: null });
+    Object.keys(j.porteLinge || {}).forEach((gid) => {
+      if (Store.find('garments', gid)) Store.put('garments', gid, j.porteLinge[gid]);
+    });
+    Object.assign(j, { porte: null, porteEntree: null, porteAvant: null, porteLinge: null });
     Store.set('tenuesJour', j);
     if (!silencieux) UI.haptic('light');
   }
@@ -888,7 +1114,11 @@
       return '<div class="panel tv2-idee">' +
         '<span class="tsur">' + Icon(m.icon, 12) + '<span>' + UI.esc(ms.map(moodName).join(' · ')) + '</span></span>' +
         '<b>' + UI.esc(t.nom || m.nom) + '</b>' +
-        '<span class="tv2-pieces">' + pieces.map((p) => '<i>' + UI.esc(typeof p === 'string' ? p : p.nom) + '</i>').join('') + '</span>' +
+        '<span class="tv2-pieces">' + pieces.map((p) => {
+          const ph = typeof p !== 'string' && (p.photo || p.photoUrl);
+          return '<i><span class="tv2-pv' + (ph ? ' photo' : '') + '">' + (ph ? Photos.img(p, 'photo') : visuelPiece(p)) + '</span>' +
+            UI.esc(typeof p === 'string' ? p : p.nom) + '</i>';
+        }).join('') + '</span>' +
         (t.pourquoi ? '<small>' + UI.esc(propre(t.pourquoi)) + '</small>' : '') +
         (gardees.has(i)
           ? '<button class="btn sm" disabled>' + Icon('check', 15) + 'Gardée</button>'
@@ -896,20 +1126,26 @@
       '</div>';
     };
 
+    /* Le plan B quand l'IA se tait : la penderie compose seule, sans
+       réseau. */
+    const planB = () => garments().length >= 2
+      ? '<button class="btn block" data-combi>' + Icon('dice', 16) + 'Proposer une combinaison, sans IA</button>' : '';
     const contenu = () => {
       if (!AI.available()) {
-        return '<div class="tv2-info"><b>Les idées demandent l\'IA</b><p class="muted">Ajoute ta clé Gemini dans les réglages, ou compose toi-même avec ta penderie.</p>' +
-          '<button class="btn primary block" data-reglages>Ouvrir les réglages</button></div>';
+        return '<div class="tv2-info"><b>Les idées demandent l\'IA</b><p class="muted">Ajoute ta clé Gemini dans les réglages, ou compose avec ta penderie.</p>' +
+          '<button class="btn primary block" data-reglages>Ouvrir les réglages</button>' + planB() + '</div>';
       }
       if (source === 'penderie' && garments().length < 4) {
-        return '<div class="tv2-info"><p class="muted">Il faut au moins quatre pièces dans ta penderie pour associer des tenues.</p></div>';
+        return '<div class="tv2-info"><b>Encore quelques pièces</b><p class="muted">Il en faut quatre dans ta penderie pour les associer. En attendant, « Pièces à acheter » donne des idées.</p>' +
+          '<button class="btn primary block" data-ajouter>' + Icon('camera', 16) + 'Ajouter mes vêtements</button></div>';
       }
       if (erreur) {
         return '<div class="tv2-info"><b>Pas d\'idées pour cette fois</b><p class="muted">' + UI.esc(erreur) + '</p>' +
-          '<button class="btn primary block" data-relancer>' + Icon('refresh', 16) + 'Réessayer</button></div>';
+          '<button class="btn primary block" data-relancer>' + Icon('refresh', 16) + 'Réessayer</button>' + planB() + '</div>';
       }
       if (!liste) return '<div class="tv2-info">' + UI.thinking(source === 'penderie' ? 'Association de tes pièces…' : 'L\'IA imagine des tenues…') + '</div>';
-      if (!liste.length) return '<div class="tv2-info"><p class="muted">Aucune idée nouvelle. Réessaie dans un instant.</p></div>';
+      if (!liste.length) return '<div class="tv2-info"><b>Rien de nouveau</b><p class="muted">Ces idées sont déjà dans tes tenues. Réessaie dans un instant.</p>' +
+        '<button class="btn primary block" data-relancer>' + Icon('refresh', 16) + 'D\'autres idées</button>' + planB() + '</div>';
       return liste.map(carteIdee).join('') +
         '<button class="btn block" data-relancer style="margin-top:4px">' + Icon('refresh', 16) + 'D\'autres idées</button>';
     };
@@ -932,6 +1168,7 @@
       feuille.querySelector('.mtete').outerHTML = corps().split('<div class="mbody">')[0];
       feuille.querySelector('[data-idees]').innerHTML = contenu();
       feuille.querySelectorAll('[data-src]').forEach((b) => b.classList.toggle('on', b.dataset.src === source));
+      Photos.hydrate(feuille);
       brancher();
     };
     const lancer = async () => {
@@ -958,6 +1195,10 @@
       if (r) r.onclick = () => { UI.haptic('light'); lancer(); };
       const rg = feuille.querySelector('[data-reglages]');
       if (rg) rg.onclick = () => { UI.closeSheet(); App.go('#/m/settings/ia'); };
+      const cb = feuille.querySelector('[data-combi]');
+      if (cb) cb.onclick = () => { UI.closeSheet(); proposer(); };
+      const aj = feuille.querySelector('[data-ajouter]');
+      if (aj) aj.onclick = () => { UI.closeSheet(); addGarment(); };
       feuille.querySelectorAll('[data-garder]').forEach((b) => b.onclick = () => {
         const i = Number(b.dataset.garder);
         const t = liste && liste[i];
@@ -1038,15 +1279,16 @@
   /* Une piece avec sa vraie photo quand elle existe. */
   function carteVetement(g) {
     const aPhoto = g.photo || g.photoUrl;
-    return '<button class="kart" data-kart="' + UI.attr(g.id) + '">' +
+    return '<button class="kart' + (estSale(g) ? ' sale' : '') + '" data-kart="' + UI.attr(g.id) + '">' +
       '<span class="vis">' + (aPhoto
         ? Photos.img(g, 'photo', 'width:100%;height:100%;object-fit:cover')
-        : Vis.html(PHOTO_SLOT[g.slot] || 'haut', { classe: 'fond' })) + '</span>' +
+        : visuelPiece(g, 'fond')) + '</span>' +
       '<span class="voile"></span>' +
       (g.couleurs && g.couleurs.length
         ? '<span class="pts">' + g.couleurs.slice(0, 3).map((c) =>
             '<i style="background:' + UI.attr(safeHex(c)) + '"></i>').join('') + '</span>'
         : '') +
+      (estSale(g) ? '<span class="lv-pastille">Au sale</span>' : '') +
       '<span class="tx"><b>' + UI.esc(g.nom) + '</b>' +
       '<small>' + UI.esc(slotName(g.slot)) + '</small></span>' +
       '</button>';
@@ -1065,13 +1307,16 @@
 
     return '<div class="section">' +
       '<div class="secbar">' +
-        '<h2>' + all.length + ' pièce' + (all.length > 1 ? 's' : '') + '</h2>' +
+        '<h2>' + (all.length ? all.length + ' pièce' + (all.length > 1 ? 's' : '') : 'Ta penderie') + '</h2>' +
         '<div class="btnrow">' +
           (all.length ? '<button class="lientout" data-act="toutePenderie">Tout voir</button>' : '') +
           '<button class="btn sm primary" data-act="addGarment">' + Icon('camera', 15) + 'Ajouter</button>' +
         '</div>' +
       '</div>' +
+      (all.length ? '' : '<p class="muted tv2-intro">Prends tes vêtements en photo, un par un ou plusieurs à la fois : ' +
+        'l\'IA reconnaît la pièce, sa couleur et sa saison. Touche une catégorie pour y ajouter directement.</p>') +
       photoSyncBlock(all) +
+      ligneLaverie(all) +
       '<div class="kgrille penderie">' + cats.map((c) =>
         '<button class="kart catpiece' + (c.n ? '' : ' gris') + '" data-cat="' + UI.attr(c.id) + '">' +
           '<span class="vis">' + Vis.html(PHOTO_SLOT[c.id] || 'haut', { classe: 'fond' }) + '</span>' +
@@ -1136,7 +1381,6 @@
     if (!all.length) return '';
     const connecte = global.Cloud && Cloud.ready();
     const aEnvoyer = Photos.pendingUploads('garments') + Photos.pendingUploads('outfits');
-    const sansRien = all.filter((g) => !g.photo && !g.photoUrl).length;
 
     if (!connecte) {
       if (!aEnvoyer) return '';
@@ -1151,13 +1395,9 @@
         'Tant qu\'elles ne sont pas en ligne, les autres appareils voient un carré vide.</span>' +
         '<button class="btn sm primary" data-act="syncPhotos" style="flex:none">Envoyer</button></div>';
     }
-    if (sansRien) {
-      return '<div class="banner" style="margin-bottom:12px">' + Icon('info', 18) +
-        '<span>' + sansRien + ' pièce' + (sansRien > 1 ? 's' : '') + ' sans photo. ' +
-        'Ouvre-la et ajoute-en une, ou supprime-la.</span></div>';
-    }
-    return '<div class="banner ok" style="margin-bottom:12px">' + Icon('check', 18) +
-      '<span>Toutes les photos sont en ligne : tu les retrouves sur tous tes appareils.</span></div>';
+    /* Rien à faire : pas de bandeau. Une pièce sans photo a son
+       visuel de banque, et sa fiche propose d'en ajouter une. */
+    return '';
   }
 
   async function syncPhotos() {
@@ -1181,6 +1421,107 @@
     } catch (e) {
       UI.closeSheet(); UI.toast('Synchronisation impossible pour le moment');
     }
+  }
+
+  /* La laverie dans la penderie : une ligne de verre, qui dit l'état
+     du linge et, s'il y a du sale, propose « Lessive faite » d'un
+     toucher. Le reste (la liste, les réglages) est dans sa feuille. */
+  function ligneLaverie(all) {
+    if (!all.length) return '';
+    const n = garmentsSales().length;
+    return '<div class="panel lv-ligne' + (n ? ' a-laver' : '') + '">' +
+      '<button class="lv-ouvrir" data-act="laverie" aria-label="' + UI.attr('Laverie : ' + (n ? n + ' au sale' : 'tout est propre')) + '">' +
+        '<span class="lv-ic">' + Icon('water', 18) + '</span>' +
+        '<span class="lv-tx"><b>Laverie</b><small>' +
+          (n ? n + ' pièce' + (n > 1 ? 's' : '') + ' au sale' : 'Tout est propre') + '</small></span>' +
+        (n ? '' : '<span class="lv-chev">' + Icon('next', 16) + '</span>') +
+      '</button>' +
+      (n ? '<button class="btn sm" data-act="lessive">' + Icon('check', 15) + 'Lessive faite</button>' : '') +
+    '</div>';
+  }
+
+  function lessiveFaite() {
+    const avant = garments().filter((g) => g.sale || Number(g.ports))
+      .map((g) => ({ id: g.id, ports: Number(g.ports) || 0, sale: !!g.sale }));
+    if (!avant.length) { UI.toast('Tout est déjà propre'); return; }
+    const n = avant.filter((x) => x.sale).length;
+    avant.forEach((x) => Store.put('garments', x.id, { ports: 0, sale: false }));
+    UI.haptic('success');
+    render();
+    choisirLeJour();
+    UI.toast(n ? n + ' pièce' + (n > 1 ? 's' : '') + ' de nouveau propre' + (n > 1 ? 's' : '') : 'Compteurs remis à zéro', 5000, {
+      label: 'Annuler', fn: () => {
+        avant.forEach((x) => { if (Store.find('garments', x.id)) Store.put('garments', x.id, { ports: x.ports, sale: x.sale }); });
+        render(); choisirLeJour();
+      }
+    });
+  }
+
+  /* La feuille de la laverie : ce qui est au sale (une pièce se remet
+     au propre d'un toucher), puis après combien de ports chaque
+     catégorie part au sale. */
+  function laverie() {
+    const NOMS = { haut: 'Hauts', bas: 'Bas', veste: 'Vestes', chaussures: 'Chaussures',
+      sousvetement: 'Sous-vêtements', chaussettes: 'Chaussettes', accessoire: 'Accessoires' };
+    const ports = (n) => n ? 'Au sale après ' + n + ' port' + (n > 1 ? 's' : '') : 'Jamais au sale';
+    const corps = () => {
+      const sales = garmentsSales();
+      const sv = seuils();
+      return '<div class="mtete" style="--t1:#3E4A63;--t2:#7C8CA8"><h2>Laverie</h2>' +
+          '<p>' + (sales.length ? sales.length + ' pièce' + (sales.length > 1 ? 's' : '') + ' au sale' : 'Tout est propre') + '</p></div>' +
+        '<div class="mbody lv-feuille">' +
+          (sales.length
+            ? '<div class="list lv-liste">' + sales.map((g) =>
+                '<div class="rowitem"><span class="lv-mini">' +
+                  ((g.photo || g.photoUrl) ? Photos.img(g, 'photo', 'width:100%;height:100%;object-fit:cover') : visuelPiece(g)) + '</span>' +
+                  '<span class="lv-nom"><b>' + UI.esc(g.nom || 'Pièce') + '</b><small>' + UI.esc(slotName(g.slot)) +
+                    ' · ' + texteports(Number(g.ports) || 1) + '</small></span>' +
+                  '<button class="btn sm" data-propre="' + UI.attr(g.id) + '">Propre</button></div>').join('') + '</div>' +
+              '<button class="btn primary block lg" data-tout>' + Icon('check', 18) + 'Lessive faite</button>'
+            : '<p class="muted lv-vide">Chaque « Je la porte » compte un port pour les pièces de la tenue. ' +
+              'Au bout du nombre choisi ci-dessous, elles passent au sale et la tenue du jour les évite.</p>') +
+          '<h4 class="ftitre">Au sale après</h4>' +
+          '<div class="list lv-seuils">' + SEED.GARMENT_SLOTS.map((sl) => {
+            const n = sv[sl.id] || 0;
+            return '<div class="rowitem"><span class="lv-nom"><b>' + UI.esc(NOMS[sl.id] || sl.nom) + '</b>' +
+                '<small>' + ports(n) + '</small></span>' +
+              '<span class="lv-pas">' +
+                '<button class="btn sm" data-moins="' + sl.id + '" aria-label="' + UI.attr('Moins de ports pour ' + (NOMS[sl.id] || sl.nom)) + '"' + (n ? '' : ' disabled') + '>' + Icon('minus', 16) + '</button>' +
+                '<b aria-live="polite">' + (n || '∞') + '</b>' +
+                '<button class="btn sm" data-plus="' + sl.id + '" aria-label="' + UI.attr('Plus de ports pour ' + (NOMS[sl.id] || sl.nom)) + '"' + (n >= 20 ? ' disabled' : '') + '>' + Icon('plus', 16) + '</button>' +
+              '</span></div>';
+          }).join('') + '</div>' +
+          '<p class="muted lv-aide">∞ : la catégorie ne part jamais au sale toute seule. Une pièce se marque aussi à la main, dans sa fiche.</p>' +
+        '</div>';
+    };
+    const monter = (sh) => {
+      Photos.hydrate(sh);
+      /* Sur place : la feuille reste ouverte et garde son défilement. */
+      const redessiner = () => {
+        const y = sh.scrollTop;
+        sh.querySelector('.mtete').remove();
+        sh.querySelector('.lv-feuille').remove();
+        sh.insertAdjacentHTML('beforeend', corps());
+        sh.scrollTop = y;
+        monter(sh);
+        render();
+      };
+      sh.querySelectorAll('[data-propre]').forEach((b) => b.onclick = () => {
+        Store.put('garments', b.dataset.propre, { sale: false, ports: 0 });
+        UI.haptic('tick'); redessiner(); choisirLeJour();
+      });
+      const t = sh.querySelector('[data-tout]');
+      if (t) t.onclick = () => { UI.closeSheet(); lessiveFaite(); };
+      const regler = (slot, d) => {
+        const sv = Object.assign({}, Store.get('lessiveSeuils', null) || {});
+        sv[slot] = Math.max(0, Math.min(20, (seuils()[slot] || 0) + d));
+        Store.set('lessiveSeuils', sv);
+        UI.haptic('tick'); redessiner();
+      };
+      sh.querySelectorAll('[data-moins]').forEach((b) => b.onclick = () => regler(b.dataset.moins, -1));
+      sh.querySelectorAll('[data-plus]').forEach((b) => b.onclick = () => regler(b.dataset.plus, 1));
+    };
+    UI.openSheet(corps(), { onMount: monter });
   }
 
   /* ============================================================
@@ -1232,7 +1573,10 @@
         '<button class="chip' + (filtreSaison() ? ' on' : '') + '" role="radio" aria-checked="' + filtreSaison() + '" data-filtre="saison">' +
           Icon('leaf', 14) + 'De saison <span class="n">' + nSaison + '</span></button>' +
       '</div>' : '') +
-      '<div class="kgrille penderie">' + SEED.MOODS.map((m) => {
+      /* Les moods en carrousel, ceux qui ont des tenues d'abord : la
+         section tient en une rangée au lieu de trois écrans. */
+      '<div class="kcarrousel petit tv2-moods">' + SEED.MOODS.slice().sort((a, b) =>
+        (deCeMood(vis, b.id).length ? 1 : 0) - (deCeMood(vis, a.id).length ? 1 : 0)).map((m) => {
         const n = deCeMood(vis, m.id).length;
         return '<button class="kart catpiece' + (n ? '' : ' gris') + '" data-mood="' + m.id + '">' +
           '<span class="vis">' + Vis.html(MOOD_VIS[m.id], { classe: 'fond' }) + '</span>' +
@@ -1440,9 +1784,12 @@
         (parSlot.length ? parSlot.map((x) =>
           '<div class="champ"><span class="lb">' + UI.esc(x.sl.nom) + '</span>' +
           '<div class="choixpieces">' + x.liste.map((g) =>
-            '<button type="button" class="pc' + (w.items.indexOf(g.id) >= 0 ? ' on' : '') + '" aria-pressed="' + (w.items.indexOf(g.id) >= 0) + '" data-pc="' + UI.attr(g.id) + '">' +
+            '<button type="button" class="pc' + (w.items.indexOf(g.id) >= 0 ? ' on' : '') + (estSale(g) ? ' sale' : '') + '" aria-pressed="' + (w.items.indexOf(g.id) >= 0) + '" data-pc="' + UI.attr(g.id) + '"' +
+              ' aria-label="' + UI.attr(g.nom + (estSale(g) ? ', au sale' : '')) + '">' +
               '<span class="ph">' +
-                (g.photo || g.photoUrl ? Photos.img(g, 'photo', 'width:100%;height:100%;object-fit:cover') : Icon('shirt', 18)) +
+                (g.photo || g.photoUrl ? Photos.img(g, 'photo', 'width:100%;height:100%;object-fit:cover') : visuelPiece(g)) +
+                (estSale(g) ? '<span class="lv-pastille">Au sale</span>' : '') +
+                (!(g.photo || g.photoUrl) && g.couleurs && g.couleurs[0] ? '<i class="pc-coul" style="background:' + UI.attr(safeHex(g.couleurs[0])) + '"></i>' : '') +
               '</span><small>' + UI.esc(g.nom) + '</small></button>').join('') + '</div></div>').join('')
           : '<p class="muted" style="font-size:13px;margin-bottom:16px">Ajoute des vêtements à ta penderie pour les associer ici.</p>') +
 
@@ -1618,8 +1965,9 @@
     Photos.choisir(async (files) => {
       files = [].concat(files || []);
       if (!files.length) return;
-      UI.openSheet('<div class="mbody">' + UI.thinking('Analyse de ' + files.length + ' photo' + (files.length > 1 ? 's' : '') + '…') + '</div>');
-      let n = 0;
+      UI.openSheet('<div class="mbody">' + UI.thinking((AI.available() ? 'Analyse de ' : 'Enregistrement de ') +
+        files.length + ' photo' + (files.length > 1 ? 's' : '') + '…') + '</div>');
+      let n = 0, dernier = null, reconnu = false;
       for (const f of files) {
         try {
           /* 1400 px : la definition d'origine etait trop basse pour
@@ -1627,18 +1975,25 @@
           const small = await AI.shrink(f, 1400, 0.86);
           const saved = await Photos.save(small, 'garments');
           let meta = { nom: 'Pièce ' + (garments().length + 1), slot: slotVoulu || 'haut', couleurs: ['#888888'], styles: ['chill'], chaleur: 3 };
+          reconnu = false;
           if (AI.available()) {
-            try { meta = await reconnaitre(small); } catch (e) { console.warn(e); }
+            try { meta = await reconnaitre(small); reconnu = true; } catch (e) { console.warn(e); }
           }
           if (slotVoulu) meta.slot = slotVoulu;
-          Store.add('garments', Object.assign({ photo: saved.id, photoUrl: saved.url || null }, meta));
+          dernier = Store.add('garments', Object.assign({ photo: saved.id, photoUrl: saved.url || null, ports: 0, sale: false }, meta));
           n++;
         } catch (e) { console.warn(e); }
       }
       UI.closeSheet();
-      UI.toast(n + ' pièce' + (n > 1 ? 's ajoutées' : ' ajoutée'));
       if (n && global.Game) Game.award('vetement', 5);
       view = 'penderie'; render();
+      if (!n) { UI.toast('Aucune pièce ajoutée, réessaie avec une autre photo'); return; }
+      /* Une seule pièce : sa fiche s'ouvre, pour vérifier ce que l'IA a
+         lu (ou nommer la pièce si elle n'a rien lu). */
+      if (n === 1 && dernier) {
+        openGarment(dernier.id);
+        UI.toast(reconnu ? 'Pièce ajoutée : vérifie et enregistre' : 'Pièce ajoutée : donne-lui un nom');
+      } else UI.toast(n + ' pièces ajoutées');
     }, { multiple: true });
   }
 
@@ -1672,15 +2027,31 @@
       styles: (g.styles || []).slice(),
       saisons: (g.saisons || []).slice(),
       chaleur: Number(g.chaleur) || 3,
-      pluie: !!g.pluie
+      pluie: !!g.pluie,
+      sale: !!g.sale,
+      details: false
     };
+    const aPhoto = !!(g.photo || g.photoUrl);
 
     const chip = (actif, attr, val, texte, extra) =>
-      '<button class="chip' + (actif ? ' on' : '') + '" data-' + attr + '="' + UI.attr(val) + '">' + (extra || '') + UI.esc(texte) + '</button>';
+      '<button class="chip' + (actif ? ' on' : '') + '" aria-pressed="' + !!actif + '" data-' + attr + '="' + UI.attr(val) + '">' + (extra || '') + UI.esc(texte) + '</button>';
 
+    /* L'essentiel d'abord (nom, laverie, catégorie, couleurs, saisons) ;
+       le style, la chaleur, la pluie, la matière et la marque dans
+       « Détails », replié : l'IA les a remplis, on y revient rarement. */
+    const ports = Number(g.ports) || 0;
+    const resumeDetails = () => [w.styles.map(moodName).join(', '), CHALEURS[w.chaleur - 1], w.pluie ? 'pluie' : '', w.matiere]
+      .filter(Boolean).join(' · ');
     const corps = () =>
-      '<div class="mbody">' +
+      '<div class="mbody vv-fiche">' +
         '<label class="field"><span>Nom</span><input type="text" data-nom value="' + UI.attr(w.nom) + '" placeholder="Chemise en lin beige"></label>' +
+
+        '<h4 class="ftitre">Laverie</h4>' +
+        '<div class="chips vv-etat">' + chip(!w.sale, 'etat', 'propre', 'Propre', Icon('check', 14) + ' ') +
+          chip(w.sale, 'etat', 'sale', 'Au sale', Icon('water', 14) + ' ') + '</div>' +
+        '<p class="vv-note">' + (w.sale ? 'La tenue du jour l\'évite jusqu\'à la lessive.'
+          : ports ? maj1(texteports(ports)) + (seuilDe(w) ? ', au sale après ' + seuilDe(w) + '.' : '.')
+            : 'Pas encore de port depuis la lessive.') + '</p>' +
 
         '<h4 class="ftitre">Catégorie</h4>' +
         '<div class="chips">' + SEED.GARMENT_SLOTS.map((sl) => chip(w.slot === sl.id, 'slot', sl.id, sl.nom)).join('') + '</div>' +
@@ -1703,11 +2074,14 @@
           '<button class="btn sm" data-palette>' + Icon('palette', 15) + 'Palette</button>' +
         '</div>' +
 
-        '<h4 class="ftitre">Style</h4>' +
-        '<div class="chips">' + SEED.MOODS.map((m) => chip(w.styles.indexOf(m.id) >= 0, 'style', m.id, m.nom)).join('') + '</div>' +
-
         '<h4 class="ftitre">Saisons</h4>' +
         '<div class="chips">' + SAISONS.map((x) => chip(w.saisons.indexOf(x.id) >= 0, 'saison', x.id, x.nom)).join('') + '</div>' +
+
+        '<details class="repli vv-details"' + (w.details ? ' open' : '') + '>' +
+        '<summary><span class="tx"><b>Détails</b><small>' + UI.esc(resumeDetails() || 'Style, chaleur, pluie, matière, marque') + '</small></span>' +
+          '<span class="rchev">' + Icon('next', 16) + '</span></summary><div class="rcorps">' +
+        '<h4 class="ftitre">Style</h4>' +
+        '<div class="chips">' + SEED.MOODS.map((m) => chip(w.styles.indexOf(m.id) >= 0, 'style', m.id, m.nom)).join('') + '</div>' +
 
         '<h4 class="ftitre">Chaleur</h4>' +
         '<div class="chips">' + CHALEURS.map((n, i) => chip(w.chaleur === i + 1, 'chaleur', i + 1, n)).join('') + '</div>' +
@@ -1717,16 +2091,21 @@
 
         '<label class="field" style="margin-top:14px"><span>Matière</span><input type="text" data-mat value="' + UI.attr(w.matiere) + '" placeholder="Coton, lin, laine…"></label>' +
         '<label class="field"><span>Marque</span><input type="text" data-marque value="' + UI.attr(w.marque) + '" placeholder="Facultatif"></label>' +
+        '</div></details>' +
 
         '<button class="btn primary block lg" style="margin-top:18px" data-save>' + Icon('check', 18) + 'Enregistrer</button>' +
         '<div class="btnrow" style="margin-top:8px">' +
-          '<button class="btn grow" data-reia>' + Icon('sparkle', 16) + 'Relancer l\'IA</button>' +
-          '<button class="btn grow" data-rephoto>' + Icon('camera', 16) + 'Changer la photo</button>' +
+          (aPhoto ? '<button class="btn grow" data-reia>' + Icon('sparkle', 16) + 'Relancer l\'IA</button>' : '') +
+          '<button class="btn grow" data-rephoto>' + Icon('camera', 16) + (aPhoto ? 'Changer la photo' : 'Ajouter une photo') + '</button>' +
         '</div>' +
         '<button class="btn danger block" style="margin-top:8px" data-del>' + Icon('trash', 16) + 'Supprimer ce vêtement</button>' +
       '</div>';
 
-    const entete = () => ((g.photo || g.photoUrl) ? '<div class="mimg cover">' + Photos.img(g) + '</div>' : '');
+    /* Sans photo, la pièce de la banque qui lui correspond, posée sur
+       le verre : la fiche ne s'ouvre plus sur un champ de saisie. */
+    const entete = () => aPhoto ? '<div class="mimg cover">' + Photos.img(g) + '</div>'
+      : '<div class="vv-tete"><span class="vv-vis">' + visuelPiece(Object.assign({}, g, { nom: w.nom, slot: w.slot, couleurs: w.couleurs })) + '</span>' +
+        '<span class="vv-sans">Sans photo</span></div>';
 
     UI.openSheet(entete() + corps(), { onMount: monter });
 
@@ -1743,9 +2122,18 @@
         relire();
         const body = sh.querySelector('.mbody');
         body.outerHTML = corps();
+        const tete = sh.querySelector('.vv-tete');
+        if (tete) tete.outerHTML = entete();
         monter(sh);
       };
 
+      const det = sh.querySelector('.vv-details');
+      if (det) det.ontoggle = () => { w.details = det.open; };
+      sh.querySelectorAll('[data-etat]').forEach((b) => b.onclick = () => {
+        const sale = b.dataset.etat === 'sale';
+        if (sale === w.sale) return;
+        w.sale = sale; UI.haptic('tick'); redessiner();
+      });
       sh.querySelectorAll('[data-slot]').forEach((b) => b.onclick = () => { w.slot = b.dataset.slot; redessiner(); });
       sh.querySelectorAll('[data-style]').forEach((b) => b.onclick = () => { bascule(w.styles, b.dataset.style); redessiner(); });
       sh.querySelectorAll('[data-saison]').forEach((b) => b.onclick = () => { bascule(w.saisons, b.dataset.saison); redessiner(); });
@@ -1785,9 +2173,11 @@
         Store.put('garments', id, {
           nom: w.nom || 'Pièce', slot: w.slot, couleurs: w.couleurs,
           matiere: w.matiere, marque: w.marque, styles: w.styles,
-          saisons: w.saisons, chaleur: w.chaleur, pluie: w.pluie
+          saisons: w.saisons, chaleur: w.chaleur, pluie: w.pluie,
+          sale: w.sale, ports: w.sale === !!g.sale ? ports : (w.sale ? Math.max(ports, seuilDe(w) || 1) : 0)
         });
         UI.closeSheet(); UI.haptic('success'); UI.toast('Enregistré'); render();
+        if (w.sale !== !!g.sale) choisirLeJour();
       };
 
       sh.querySelector('[data-del]').onclick = async () => {
@@ -1825,7 +2215,8 @@
           setTimeout(() => { const n = document.querySelector('#sheet [data-nom]'); if (n) n.focus(); }, 60);
         } };
       };
-      sh.querySelector('[data-reia]').onclick = async () => {
+      const reia = sh.querySelector('[data-reia]');
+      if (reia) reia.onclick = async () => {
         if (!AI.available()) return UI.echecIA('NO_KEY', { titre: 'Reconnaître une pièce demande une clé IA', repli: aLaMain() });
         /* Photos.pourIA ramene la photo en data:, qu'elle vienne de
            l'appareil ou du compte. Une URL https etait ignoree par
@@ -2134,11 +2525,13 @@
 
   function buildOutfit(mood) {
     const wx = meteoConnue();
-    const temp = wx ? (wx.feels != null ? wx.feels : wx.temp) : 16;
+    const cj = contexteJour();
+    const temp = wx ? (cj.bas <= cj.ressenti - 4 ? (cj.ressenti + cj.bas) / 2 : cj.ressenti) : 16;
+    const fraisLeSoir = wx && Math.min(cj.ressenti, cj.bas) < 15;
     const saison = (ctx && ctx.season) || UI.day.season();
     /* La neige compte comme la pluie, et un après-midi pluvieux
        aussi, même s'il fait sec au réveil. */
-    const rain = pluvieux(wx);
+    const rain = cj.pluie;
 
     /* Chaleur cible : 1 quand il fait 30 degres, 5 quand il gele. */
     const targetWarm = cibleChaleur(temp);
@@ -2159,14 +2552,18 @@
     }
 
     const items = [];
+    /* Une pièce au sale ne sort que s'il n'y a rien de propre. */
+    const propresDe = (l) => { const p = l.filter((g) => !estSale(g)); return p.length ? p : l; };
     ['haut', 'bas', 'chaussures'].forEach((slot) => {
-      const pool = bySlot(slot).filter((g) => !interdit(g, mood));
+      const pool = propresDe(bySlot(slot).filter((g) => !interdit(g, mood)));
       if (!pool.length) return;
-      const pick = Roulette.pick(pool, { weight: score, sharpness: 2.6 });
+      /* Un plancher bas : un t-shirt ne sort presque plus dans une
+         combinaison « classe » tant qu'il y a une chemise propre. */
+      const pick = Roulette.pick(pool, { weight: score, sharpness: 2.6, floor: 0.02 });
       if (pick) items.push(pick.id);
     });
-    if (temp < 15 || rain) {
-      const vestes = bySlot('veste').filter((g) => !interdit(g, mood));
+    if (temp < 15 || fraisLeSoir || rain) {
+      const vestes = propresDe(bySlot('veste').filter((g) => !interdit(g, mood)));
       if (vestes.length) { const v = Roulette.pick(vestes, { weight: score }); if (v) items.push(v.id); }
     }
     const acc = bySlot('accessoire').filter((g) => !interdit(g, mood));
@@ -2241,6 +2638,8 @@
     changer: changer,
     reglagesIA: () => App.go('#/m/settings/ia'),
     toutePenderie: () => toutePenderie(),
+    laverie: laverie,
+    lessive: lessiveFaite,
     toutesTenues: () => toutesTenues(),
     portrait: definirPortrait
   };
@@ -2282,7 +2681,7 @@
     nbTenues: () => outfits().filter((o) => piecesDe(o).length).length,
     /* Le choix complet (avec l'IA), pour qui veut le lancer hors de
        Style ; il écrit `tenuesJour` une fois fini. */
-    choisir: () => choisirLeJour(),
+    choisir: () => chargerHeures().catch(() => null).then(() => choisirLeJour()),
     porter: (id) => porter(id),
     autre: () => autre(),
     changer: () => changer(),
