@@ -146,13 +146,41 @@
        et on ne crédite que ce qui est explicite. */
     Store.history('activite', 200).forEach((h) => {
       if (h.at < cut) return;
-      const k = h.payload && h.payload.kind;
+      const p = h.payload || {};
+      const k = p.kind;
+      /* Une sortie faite avec un proche nommé remplit la tasse
+         sociale, même quand son type ne le dit pas (un musée). */
+      if ((k && KINDS_SOCIAUX.has(k)) || p.person) out.cannabinoides += 0.5;
       if (!k) return;
-      if (KINDS_SOCIAUX.has(k)) out.cannabinoides += 0.5;
       if (k === 'sport' || k === 'trail' || k === 'velo' || k === 'randonnee') out.dopamine += 0.5;
       if (k === 'spa') out.opioides += 0.5;
     });
+
+    /* Une séance de Mon sport (journal « sport ») remplit l'élan,
+       comme le promet le commentaire plus haut. */
+    Store.history('sport', 200).forEach((h) => {
+      if (h.at >= cut) out.dopamine += 0.5;
+    });
+
+    /* Un moment posé dans l'agenda avec un proche (« Avec qui ? »),
+       une fois passé, compte comme un moment à plusieurs, sauf si
+       « On y va » l'a déjà noté le même jour avec la même personne. */
+    momentsAvec(cut).forEach(() => { out.cannabinoides += 0.5; });
     return out;
+  }
+
+  /* Les événements d'agenda passés, posés avec un proche, qui n'ont
+     pas déjà leur entrée « activite » (même jour, même personne). */
+  function momentsAvec(cut) {
+    const now = Date.now();
+    const faits = new Set();
+    Store.history('activite', 200).forEach((h) => {
+      const p = h.payload || {};
+      if (p.person) faits.add(p.person + '|' + UI.day.key(h.at));
+    });
+    return Store.all('calendarEvents').filter((e) =>
+      e.person && e.at >= cut && e.at + (e.minutes || 90) * 60000 <= now &&
+      !faits.has(e.person + '|' + UI.day.key(e.at)));
   }
 
   /* La tasse la plus vide, hors celles qu'on vient de remplir. */
@@ -172,7 +200,8 @@
        tirage), on ne sait rien : pas d'alerte plutôt qu'une fausse. */
     const cut7 = Date.now() - 7 * 86400e3;
     const actif = ['humeur', 'activite', 'tirage', 'humeur-tire'].some((k) =>
-      Store.history(k, 50).some((h) => h.at >= cut7));
+      Store.history(k, 50).some((h) => h.at >= cut7)) ||
+      Store.all('calendarEvents').some((e) => e.person && e.at >= cut7);
     if (!actif) return null;
     let dernier = 0;
     Store.history('humeur', 300).forEach((h) => {
@@ -180,8 +209,15 @@
       if (p.avecQuelquun && h.at > dernier) dernier = h.at;
     });
     Store.history('activite', 200).forEach((h) => {
-      const k = h.payload && h.payload.kind;
-      if (k && KINDS_SOCIAUX.has(k) && h.at > dernier) dernier = h.at;
+      const p = h.payload || {};
+      if (((p.kind && KINDS_SOCIAUX.has(p.kind)) || p.person) && h.at > dernier) dernier = h.at;
+    });
+    /* Un moment passé, posé dans l'agenda avec un proche. */
+    const now = Date.now();
+    Store.all('calendarEvents').forEach((e) => {
+      if (!e.person || !e.at) return;
+      const fin = e.at + (e.minutes || 90) * 60000;
+      if (fin <= now && fin > dernier) dernier = fin;
     });
     if (!dernier) return null;
     return Math.floor((Date.now() - dernier) / 86400e3);

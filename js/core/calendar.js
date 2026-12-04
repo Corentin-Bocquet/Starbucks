@@ -79,10 +79,20 @@
       location: res.location, description: ev.description || ''
     };
 
-    Store.add('calendarEvents', {
+    /* v14 : le type de sortie (`sous`), le proche (`person`) et
+       l'origine (`ref`) voyagent avec l'événement. La tenue du jour lit
+       le type plutôt que les mots du titre, la fiche du proche lit
+       `person`. Un ancien événement sans ces champs reste lu. */
+    const rec = {
       title: payload.title, at: start.getTime(), minutes: payload.minutes,
       location: payload.location, kind: ev.kind || 'autre'
-    });
+    };
+    if (ev.sous) rec.sous = String(ev.sous);
+    if (ev.person) rec.person = String(ev.person);
+    if (ev.ref && ev.ref.mod) rec.ref = { mod: String(ev.ref.mod), id: ev.ref.id == null ? null : String(ev.ref.id) };
+    const saved = Store.add('calendarEvents', rec);
+    payload.id = saved && saved.id;
+    payload.kind = rec.kind; payload.sous = rec.sous || null; payload.person = rec.person || null;
     Store.log('calendrier', { title: payload.title, at: start.getTime() });
 
     if (googleReady()) {
@@ -111,9 +121,13 @@
     const key = dayKey || UI.day.today();
     const own = Store.all('calendarEvents')
       .filter((e) => UI.day.key(e.at) === key)
-      .map((e) => ({ title: e.title, start: e.at, end: e.at + (e.minutes || 90) * 60000, source: 'ever', kind: e.kind }));
+      .map((e) => ({
+        title: e.title, start: e.at, end: e.at + (e.minutes || 90) * 60000, source: 'ever',
+        kind: e.kind || 'autre', sous: e.sous || null, person: e.person || null
+      }));
     const ext = (Store.get('googleDayCache', {})[key] || []).map((e) => ({
-      title: e.title, start: new Date(e.start).getTime(), end: new Date(e.end).getTime(), source: 'google'
+      title: e.title, start: new Date(e.start).getTime(), end: new Date(e.end).getTime(), source: 'google',
+      kind: 'autre', sous: null, person: null
     }));
     return own.concat(ext).sort((a, b) => a.start - b.start);
   }

@@ -358,7 +358,8 @@
       const d = await generer(etat.city, etat.place, force);
       if (etat !== moi) return;
       etat.data = d; etat.perime = false;
-      if (global.Game) Game.award('guide', 6);
+      /* Les bons plans se régénèrent seuls à l'ouverture de Ville :
+         ils ne valident plus « Découvrir une ville » (B6). */
       dessiner();
     } catch (e) {
       if (etat !== moi) return;
@@ -571,6 +572,7 @@
             if (voteDe(p.cle) <= 0) voter(p, 1);
             Cal.add({
               title: p.titre, date: p.debut, time: heure(p.horaire),
+              kind: 'activite', sous: sousDe(p, c), ref: { mod: 'bonsplans', id: p.cle || null },
               location: [p.lieu, p.adresse, etat.city].filter(Boolean).join(', '),
               description: [p.quoi, p.prix, p.condition, p.lien].filter(Boolean).join('\n')
             });
@@ -579,6 +581,27 @@
       }
     });
     Store.log('bonplan-vu', { label: p.titre, categorie: p.categorie });
+  }
+
+  /* Le type de sortie d'un bon plan, pour la tenue du jour (C10) :
+     d'après sa catégorie et ses mots, sinon rien (la tenue lira le
+     titre). */
+  const SOUS_MOTS = [
+    [/concert|festival|\blive\b|musique|jazz|\bdj\b/i, 'concert'],
+    [/vernissage|expo|galerie|mus[ée]e/i, 'vernissage'],
+    [/brunch/i, 'brunch'],
+    [/ap[ée]ro|afterwork/i, 'apero'],
+    [/restaurant|resto|d[îi]ner|d[ée]jeuner|gastronom/i, 'restaurant'],
+    [/\bbar\b|cocktail/i, 'bar'],
+    [/cin[ée]ma|projection|film/i, 'cinema'],
+    [/randonn[ée]e|rando/i, 'randonnee'],
+    [/v[ée]lo/i, 'velo'],
+    [/\bcourse\b|trail|sport|yoga|\bmatch\b/i, 'sport']
+  ];
+  function sousDe(p, c) {
+    const txt = [c && c.nom, p.categorie, p.titre, p.quoi].filter(Boolean).join(' ');
+    const m = SOUS_MOTS.find(([re]) => re.test(txt));
+    return m ? m[1] : null;
   }
 
   const hote = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'Source'; } };

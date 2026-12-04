@@ -134,6 +134,8 @@
     const n = fusionnerDoublons();
     render();
     if (n) UI.toast(n + ' doublon' + (n > 1 ? 's fusionnés' : ' fusionné'));
+    /* N5 : au plus une fois par semaine, en arrière-plan. */
+    setTimeout(() => { verifierSaisons().catch(() => {}); }, 1200);
   }
 
   /* ============================================================
@@ -308,7 +310,9 @@
       (fav ? '<span class="marque fav"><span class="etoile on">' + Icon('star', 13) + '</span></span>' : '') +
       '<div class="txt">' +
         '<b>' + UI.esc(m.titre) + '</b>' +
-        '<small>' + UI.esc([m.annee, m.type === 'serie' ? 'Série' : 'Film'].filter(Boolean).join(' · ')) + '</small>' +
+        (m.nouvelleSaison
+          ? '<small class="so-nouv">Saison ' + Number(m.nouvelleSaison) + ' disponible</small>'
+          : '<small>' + UI.esc([m.annee, m.type === 'serie' ? 'Série' : 'Film'].filter(Boolean).join(' · ')) + '</small>') +
         (prog ? '<div class="jauge"><i style="width:' + prog.pct + '%"></i></div>' : '') +
       '</div>' +
     '</button>';
@@ -378,6 +382,7 @@
         '<div class="rmeta">' +
           (m.duree ? '<span>' + UI.esc(m.duree) + '</span>' : '') +
           (prog ? '<span>' + prog.vues + ' / ' + prog.total + ' saisons</span>' : '') +
+          (m.nouvelleSaison ? '<span class="so-nouv">Saison ' + Number(m.nouvelleSaison) + ' disponible</span>' : '') +
         '</div>' +
         (m.type === 'serie' ? blocSaisons(m) : '') +
         blocPlateformes(m, plats) +
@@ -510,9 +515,11 @@
       maj();
     };
 
+    /* `kind: 'media'` : un film à la maison n'impose aucune tenue
+       (B1), même si le titre dit « Soirée ». */
     if (q('[data-cal]')) q('[data-cal]').onclick = () => Cal.add({
       title: 'Soirée cinéma : ' + m.titre,
-      minutes: m.type === 'serie' ? 60 : 130, kind: 'media', time: '20:30'
+      minutes: m.type === 'serie' ? 60 : 130, kind: 'media', sous: null, time: '20:30'
     });
 
     box.querySelectorAll('[data-saison]').forEach((b) => b.onclick = () => {
@@ -520,7 +527,10 @@
       const vues = new Set(m.saisonsVues || []);
       if (vues.has(n)) vues.delete(n); else vues.add(n);
       const liste = Array.from(vues).sort((a, x) => a - x);
-      Store.put('media', m.id, { saisonsVues: liste });
+      const patchVu = { saisonsVues: liste };
+      /* La nouvelle saison cochée n'est plus une nouveauté. */
+      if (m.nouvelleSaison && vues.has(Number(m.nouvelleSaison))) { patchVu.nouvelleSaison = null; m.nouvelleSaison = null; }
+      Store.put('media', m.id, patchVu);
       m.saisonsVues = liste;
       UI.haptic('select');
       /* Toutes les saisons cochées valent « vu ». */
@@ -531,7 +541,9 @@
     box.querySelectorAll('[data-nbsaisons]').forEach((b) => b.onclick = () => {
       const n = Math.max(0, (m.saisons || 0) + Number(b.dataset.nbsaisons));
       const vues = (m.saisonsVues || []).filter((x) => x <= n);
-      Store.put('media', m.id, { saisons: n, saisonsVues: vues });
+      const patchNb = { saisons: n, saisonsVues: vues };
+      if (m.nouvelleSaison && m.nouvelleSaison > n) patchNb.nouvelleSaison = null;
+      Store.put('media', m.id, patchNb);
       UI.haptic('select');
       maj();
     });
@@ -581,37 +593,64 @@
      clé, on demande à l'IA, qui se trompe rarement sur une série
      connue mais qui peut avoir du retard. On le dit.
      ============================================================ */
-  async function majSaisons(id) {
-    const m = Store.find('media', id);
-    if (!m) return;
-    UI.toast('Vérification…');
-    try {
-      if (m.tmdb && tmdbKey()) {
+  /* Le nombre de saisons, sans rien afficher : TMDB si on a la clé
+     et l'identifiant, sinon l'IA si `ia`, sinon null. */
+  async function lireSaisons(m, ia) {
+    if (m.tmdb && tmdbKey()) {
+      try {
         const r = await fetch(TMDB + '/tv/' + m.tmdb + '?api_key=' + encodeURIComponent(tmdbKey()) + '&language=fr-FR');
         if (r.ok) {
           const j = await r.json();
-          const n = j.number_of_seasons || m.saisons;
-          Store.put('media', id, { saisons: n, majSaisons: Date.now() });
-          UI.toast(n + ' saison' + (n > 1 ? 's' : '') + ' au total');
-          render();
-          return;
+          if (j.number_of_seasons) return { n: j.number_of_seasons, suite: '' };
         }
-      }
-      if (!AI.available()) {
-        UI.toast('Vérification automatique indisponible : ajuste le nombre avec « + » et « − »');
-        return;
-      }
-      const res = await AI.json(
-        'Combien de saisons de la série « ' + m.titre + ' » sont sorties à ce jour ? ' +
-        'Donne le nombre de saisons diffusées, et la date de la dernière.',
-        AI.T.obj({
-          saisons: AI.T.int('Nombre total de saisons diffusées'),
-          derniere: AI.T.str('Année de la dernière saison sortie'),
-          suite: AI.T.str('Une saison de plus est-elle annoncée, et quand')
-        }), { cache: false });
-      const n = Math.max(1, Number(res.saisons) || m.saisons || 1);
-      Store.put('media', id, { saisons: n, majSaisons: Date.now(), suite: res.suite || '' });
-      UI.toast(n + ' saison' + (n > 1 ? 's' : '') + (res.suite ? ' · ' + res.suite : ''));
+      } catch (e) { /* réseau : on tente l'IA */ }
+    }
+    if (!ia || !AI.available()) return null;
+    const res = await AI.json(
+      'Combien de saisons de la série « ' + m.titre + ' » sont sorties à ce jour ? ' +
+      'Donne le nombre de saisons diffusées, et la date de la dernière.',
+      AI.T.obj({
+        saisons: AI.T.int('Nombre total de saisons diffusées'),
+        derniere: AI.T.str('Année de la dernière saison sortie'),
+        suite: AI.T.str('Une saison de plus est-elle annoncée, et quand')
+      }), { cache: false });
+    const n = Number(res && res.saisons) || 0;
+    return n > 0 ? { n: n, suite: (res && res.suite) || '' } : null;
+  }
+
+  /* Enregistre un nombre de saisons. Une saison de plus sur une série
+     suivie (au moins une saison vue) pose `nouvelleSaison` : badge
+     dans Films, carte de moment sur Aujourd'hui. Une série finie
+     revient dans « À voir ». */
+  function poserSaisons(m, lu, vue) {
+    const ancien = Number(m.saisons) || 0;
+    const patch = { saisons: lu.n, majSaisons: Date.now() };
+    if (lu.suite) patch.suite = lu.suite;
+    const suivie = (m.saisonsVues || []).length > 0;
+    if (suivie && ancien > 0 && lu.n > ancien) {
+      patch.nouvelleSaison = ancien + 1;
+      patch.nouvelleSaisonVue = !!vue;
+      if (m.status === 'vu') { patch.status = 'avoir'; patch.seenAt = null; }
+    }
+    Store.put('media', m.id, patch);
+    return patch;
+  }
+
+  async function majSaisons(id) {
+    const m = Store.find('media', id);
+    if (!m) return;
+    if (!(m.tmdb && tmdbKey()) && !AI.available()) {
+      UI.toast('Vérification automatique indisponible : ajuste le nombre avec « + » et « − »');
+      return;
+    }
+    UI.toast('Vérification…');
+    try {
+      const lu = await lireSaisons(m, true);
+      if (!lu) { UI.toast('Nombre de saisons introuvable : ajuste-le avec « + » et « − »'); return; }
+      const patch = poserSaisons(m, lu, true);
+      const n = lu.n;
+      UI.toast(patch.nouvelleSaison ? 'Saison ' + patch.nouvelleSaison + ' disponible'
+        : n + ' saison' + (n > 1 ? 's' : '') + ' au total' + (lu.suite ? ' · ' + lu.suite : ''));
       render();
     } catch (e) {
       UI.echecIA(e, {
@@ -619,6 +658,32 @@
         repli: { nom: 'Ajuster à la main avec « + » et « − »', faire: () => {} }
       });
     }
+  }
+
+  /* N5 : les séries suivies, vérifiées une fois par semaine au plus,
+     en silence. TMDB d'abord ; l'IA seulement pour quatre séries par
+     passage ; sans l'un ni l'autre, rien (le bouton « Vérifier »
+     reste là). */
+  const SEMAINE = 7 * 86400e3;
+  async function verifierSaisons() {
+    if (Date.now() - (Number(Store.get('dernier.majSaisons', 0)) || 0) < SEMAINE) return 0;
+    const suivies = items().filter((m) => m.type === 'serie' && (m.saisonsVues || []).length > 0 &&
+      Date.now() - (m.majSaisons || 0) >= SEMAINE);
+    if (!suivies.length) { Store.set('dernier.majSaisons', Date.now()); return 0; }
+    if (!tmdbKey() && !AI.available()) return 0;
+    Store.set('dernier.majSaisons', Date.now());
+    let ia = 4, nouvelles = 0;
+    for (const m of suivies) {
+      const viaTmdb = !!(m.tmdb && tmdbKey());
+      if (!viaTmdb && ia <= 0) continue;
+      if (!viaTmdb) ia--;
+      try {
+        const lu = await lireSaisons(m, true);
+        if (lu && poserSaisons(m, lu, false).nouvelleSaison) nouvelles++;
+      } catch (e) { /* une série à la fois : l'échec de l'une n'arrête pas les autres */ }
+    }
+    if (nouvelles && root && root.isConnected) render();
+    return nouvelles;
   }
 
   /* ============================================================
@@ -990,6 +1055,9 @@
   function ouvrir(id) {
     const m0 = Store.find('media', id);
     if (!m0) return;
+    /* Ouvrir la fiche, c'est avoir vu la nouvelle : la carte de
+       moment s'efface, le badge reste jusqu'à la saison cochée. */
+    if (m0.nouvelleSaison && !m0.nouvelleSaisonVue) Store.put('media', id, { nouvelleSaisonVue: true });
     const fiche = (m) => '<div class="fichemedia">' +
       grandeCarte(m).replace('<div class="result">', '<div class="result plein">') + '</div>' +
       '<div class="mbody retirerzone">' +
@@ -1021,7 +1089,83 @@
     } });
   }
 
+  /* ============================================================
+     Ce que les autres univers lisent (v14)
+     ============================================================ */
+  /* Ouvre Films, puis la fiche, comme la loupe. */
+  function allerPuis(id) {
+    if (global.App && App.go) App.go('#/sortir/films');
+    setTimeout(() => { try { ouvrir(id); } catch (e) { console.error(e); } }, 160);
+  }
+
+  /* La durée en minutes, d'après « 2 h 10 », « 130 min » ou « 45 min
+     par épisode ». */
+  function minutesDe(m) {
+    const t = String(m.duree || '');
+    const h = /(\d+)\s*h\s*(\d{1,2})?/i.exec(t);
+    if (h) return Number(h[1]) * 60 + (Number(h[2]) || 0);
+    const mn = /(\d{2,3})\s*min/i.exec(t);
+    if (mn) return Number(mn[1]);
+    return m.type === 'serie' ? 50 : 120;
+  }
+
+  /* C17 : un titre de « Ma liste » pour ce soir, sur une de mes
+     plateformes. Une saison nouvelle ou une série en cours d'abord,
+     puis les favoris. Le même titre toute la journée. */
+  function pourCeSoir() {
+    try {
+      const mes = mesPlateformes();
+      let l = items().filter((m) => m.status !== 'vu');
+      if (mes.length) l = l.filter(surMesPlats);
+      if (!l.length) return null;
+      const enCours = (m) => m.type === 'serie' && (m.saisonsVues || []).length > 0 &&
+        (!m.saisons || m.saisonsVues.length < m.saisons);
+      const graine = UI.day.today().split('-').reduce((a, x) => a + Number(x), 0);
+      const score = (m, i) => (m.nouvelleSaison ? 40 : 0) + (enCours(m) ? 30 : 0) +
+        (Store.isFav('media', m.id) ? 20 : 0) +
+        ((m.plateformes || []).some((id) => mes.indexOf(id) >= 0) ? 10 : 0) + ((i + graine) % 7);
+      const m = l.map((x, i) => ({ x: x, s: score(x, i) })).sort((a, b) => b.s - a.s)[0].x;
+      const plats = m.plateformes || [];
+      return {
+        id: m.id, titre: m.titre, type: m.type === 'serie' ? 'serie' : 'film',
+        plateforme: plats.find((id) => mes.indexOf(id) >= 0) || plats[0] || null,
+        minutes: minutesDe(m)
+      };
+    } catch (e) { return null; }
+  }
+
+  /* N5 : la carte de moment « Nouvelle saison », tant que la fiche
+     n'a pas été ouverte. */
+  function moment() {
+    try {
+      const m = items().find((x) => x.type === 'serie' && x.nouvelleSaison && !x.nouvelleSaisonVue);
+      if (!m) return null;
+      const plat = (m.plateformes || []).map((id) => PLATEFORMES[id]).filter(Boolean)[0];
+      return {
+        id: 'saison:' + m.id + ':' + m.nouvelleSaison,
+        prio: 30, icon: 'tv',
+        sur: 'Nouvelle saison',
+        titre: m.titre,
+        sous: 'Saison ' + m.nouvelleSaison + ' disponible' + (plat ? ' sur ' + plat.nom : ''),
+        go: '#/sortir/films',
+        act: { label: 'Voir la série', fn: () => allerPuis(m.id) }
+      };
+    } catch (e) { return null; }
+  }
+
+  /* N6 : les titres en favori, pour « Mes favoris » de Moi. */
+  function favoris() {
+    try {
+      return items().filter((m) => Store.isFav('media', m.id)).map((m) => ({
+        type: 'media', id: m.id, nom: m.titre,
+        sous: [m.type === 'serie' ? 'Série' : 'Film', m.annee].filter(Boolean).join(' · '),
+        icon: m.type === 'serie' ? 'tv' : 'film',
+        ouvrir: () => allerPuis(m.id)
+      }));
+    } catch (e) { return []; }
+  }
+
   App.register('media', { mount: mount });
   /* ouvrir(id) : la fiche d'un film ou d'une série (recherche globale). */
-  global.Media = { mount, ouvrir, PLATEFORMES };
+  global.Media = { mount, ouvrir, PLATEFORMES, pourCeSoir, moment, favoris, verifierSaisons };
 })(window);

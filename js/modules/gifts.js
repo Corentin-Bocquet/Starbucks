@@ -40,8 +40,11 @@
     const [y, m, j] = UI.day.today().split('-').map(Number);
     const base = Date.UTC(y, m - 1, j);
     const mm = Number(dt.slice(5, 7)), jj = Number(dt.slice(8, 10));
-    let cible = Date.UTC(y, mm - 1, jj);
-    if (cible < base) cible = Date.UTC(y + 1, mm - 1, jj);
+    /* Né un 29 février : les années sans 29, on fête le 28. */
+    const bissextile = (a) => (a % 4 === 0 && a % 100 !== 0) || a % 400 === 0;
+    const le = (a) => Date.UTC(a, mm - 1, (mm === 2 && jj === 29 && !bissextile(a)) ? 28 : jj);
+    let cible = le(y);
+    if (cible < base) cible = le(y + 1);
     const iso = new Date(cible).toISOString().slice(0, 10);
     return { jours: Math.round((cible - base) / 864e5), iso: iso,
       le: new Date(cible).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }) };
@@ -79,6 +82,7 @@
         '<div class="kp-tx">' +
           '<b>' + UI.esc(rel) + '</b>' +
           '<small>' + (d ? 'Le ' + UI.esc(d.le) + (d.jours <= 30 ? '' : ' · ' + UI.esc(dansJours(d.jours))) : 'Pas de date importante') + '</small>' +
+          ligneEnsemble(p.id) +
         '</div>' +
         (d && d.jours <= 30 ? '<span class="kp-j' + (d.jours <= 14 ? ' proche' : '') + '" aria-label="' + UI.attr(dansJours(d.jours)) + '">' + (d.jours ? 'J-' + d.jours : 'Aujourd\'hui') + '</span>' : '') +
         '<button class="tbtn kp-plus" data-act="menu" aria-label="Plus d\'actions">' + DOTS + '</button>' +
@@ -135,6 +139,7 @@
           : UI.empty('users', "Personne pour l'instant", 'Ajoute un proche pour noter ses envies au fil de l\'eau.')) +
         '<div class="btnrow" style="margin-top:16px">' +
           '<button class="btn primary grow lg" data-act="addPerson">' + Icon('plus', 17) + 'Ajouter quelqu\'un</button>' +
+          (list.length ? '<button class="btn lg" data-act="magasin" aria-label="Vu en magasin" title="Vu en magasin">' + Icon('camera', 17) + '</button>' : '') +
           '<button class="btn lg" data-act="share" aria-label="Listes partagées" title="Listes partagées">' + Icon('users', 17) + '</button>' +
         '</div>' +
       '</div></div>';
@@ -148,8 +153,9 @@
       '<button data-act="addGift">Ajouter</button></div>' +
       (list.length ? '<div class="list">' + list.map((g) =>
         '<div class="rowitem kp-ligne"><button class="kp-ouvre" data-gift="' + UI.attr(g.id) + '">' +
-          '<span class="ic">' + Icon(catIcon(g.cat), 17) + '</span>' +
-          '<span class="tx"><b>' + UI.esc(g.nom) + '</b><small>' + UI.esc([catNom(g.cat), g.prix].filter(Boolean).join(' · ')) + '</small></span>' +
+          '<span class="ic' + (g.photo || g.photoUrl ? ' photo' : '') + '">' +
+            (g.photo || g.photoUrl ? Photos.img(g, 'photo') : Icon(catIcon(g.cat), 17)) + '</span>' +
+          '<span class="tx"><b>' + UI.esc(g.nom) + '</b><small>' + UI.esc([catNom(g.cat), g.prix, g.magasin ? 'Vu ' + g.magasin : ''].filter(Boolean).join(' · ')) + '</small></span>' +
         '</button>' +
         '<button class="rt kp-suppr" data-rmgift="' + UI.attr(g.id) + '" aria-label="' + UI.attr('Retirer ' + g.nom) + '">' + Icon('trash', 16) + '</button></div>').join('') + '</div>'
         : '<p class="act-vide">' + Icon('info', 15) + '<span>Rien encore. Note une envie dès que tu l\'entends, ou ses goûts ci-dessous pour demander des idées.</span></p>') + '</div>';
@@ -199,11 +205,14 @@
      puis planifier l'achat, où l'acheter et le favori. */
   function card(g) {
     const isFav = Store.isFav('gift', g.id);
-    return '<div class="result"><div class="rbody">' +
+    return '<div class="result">' +
+      (g.photo || g.photoUrl ? '<div class="so-cadeau-photo">' + Photos.img(g, 'photo') + '</div>' : '') +
+      '<div class="rbody">' +
       '<div class="rkick">' + UI.esc(catNom(g.cat) || 'Cadeau') + '</div>' +
       '<h3>' + UI.esc(g.nom) + '</h3>' +
       (g.note ? '<p class="muted" style="font-size:13.5px;margin-top:6px">' + UI.esc(g.note) + '</p>' : '') +
-      (g.prix ? '<div class="rmeta"><span>' + UI.esc(g.prix) + '</span></div>' : '') +
+      (g.prix || g.magasin ? '<div class="rmeta">' + (g.prix ? '<span>' + UI.esc(g.prix) + '</span>' : '') +
+        (g.magasin ? '<span>Vu ' + UI.esc(g.magasin) + '</span>' : '') + '</div>' : '') +
       '<div class="ract">' +
         '<button class="btn primary grow lg" data-offert>' + Icon('gift', 17) + 'Je l\'ai offert</button>' +
         '<button class="btn lg" data-fav aria-label="Favori"><span class="etoile' + (isFav ? ' on' : '') + '">' + Icon('star', 17) + '</span></button>' +
@@ -246,7 +255,7 @@
     const g = Store.find('gifts', id);
     if (!g) return;
     UI.openSheet('<div class="mbody" style="padding-top:6px">' + card(g) + '</div>', {
-      onMount: (sh) => bindCard(sh, g)
+      onMount: (sh) => { bindCard(sh, g); Photos.hydrate(sh); }
     });
   }
 
@@ -261,7 +270,7 @@
           weight: (g) => (Store.isFav('gift', g.id) ? 80 : 50) + (g.priority || 0) * 10,
           cta: 'TOURNER',
           emptyText: 'Aucune idée dans sa liste',
-          onResult: (g, box) => { box.innerHTML = card(g); bindCard(box, g); Store.log('cadeau', { id: g.id, label: g.nom }); }
+          onResult: (g, box) => { box.innerHTML = card(g); bindCard(box, g); Photos.hydrate(box); Store.log('cadeau', { id: g.id, label: g.nom }); }
         });
       } });
   }
@@ -276,6 +285,7 @@
       '<h2 style="font-size:22px;margin-bottom:12px">' + UI.esc(p.nom) + '</h2>' +
       '<div class="list">' +
         ligne('editPerson', 'edit', 'Modifier la fiche', 'Prénom, relation, date, photo') +
+        ligne('magasin', 'camera', 'Vu en magasin', 'Une photo, un prix : l\'idée rejoint sa liste') +
         ligne('offert', 'gift', 'Noter un cadeau offert', 'Pour ne jamais offrir deux fois la même chose') +
         ligne('planGen', 'calendar', 'Planifier l\'achat', prochaineDate(p) ? 'Quelques jours avant le ' + prochaineDate(p).le : 'Sur un créneau libre') +
         ligne('share', 'share', 'Partager sa liste', 'Sans ses goûts, qui restent privés') +
@@ -604,6 +614,7 @@
       render();
     },
     ai: () => aiIdeas(),
+    magasin: () => vuEnMagasin(personId),
     share: () => Lists.open('gifts'),
     menu: () => ouvrirMenu(),
     roue: () => ouvrirRoue(),
@@ -625,6 +636,175 @@
     }
   };
 
+  /* ============================================================
+     C12 : le dernier moment passé ensemble
+
+     « On y va » d'une idée planifiée avec ce proche (journal
+     « activite » avec `person`), ou un moment de l'agenda posé avec
+     lui par « Avec qui ? » et désormais passé. Une ligne grise sous
+     la date, rien s'il n'y en a pas.
+     ============================================================ */
+  function dernierEnsemble(pid) {
+    let best = null;
+    Store.history('activite', 200).forEach((h) => {
+      const pl = h.payload || {};
+      if (pl.person === pid && (!best || h.at > best.at)) best = { label: pl.label || pl.venue || 'une sortie', at: h.at };
+    });
+    const now = Date.now();
+    Store.all('calendarEvents').forEach((e) => {
+      if (e.person !== pid || !e.at || e.at + (e.minutes || 90) * 60000 > now) return;
+      if (!best || e.at > best.at) best = { label: titreSansNom(e.title, pid), at: e.at };
+    });
+    return best;
+  }
+  /* « Bowling avec Léa » devient « bowling ». */
+  function titreSansNom(t, pid) {
+    const p = Store.find('people', pid) || {};
+    let x = String(t || 'une sortie');
+    if (p.nom) x = x.replace(new RegExp('\\s+avec\\s+' + p.nom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i'), '');
+    return x.trim() || 'une sortie';
+  }
+  function ilYa(at) {
+    const j = Math.floor((Date.now() - at) / 864e5);
+    if (j <= 0) return 'aujourd\'hui';
+    if (j === 1) return 'hier';
+    if (j < 14) return 'il y a ' + j + ' jours';
+    if (j < 60) return 'il y a ' + Math.round(j / 7) + ' semaines';
+    const m = Math.round(j / 30);
+    return m < 12 ? 'il y a ' + m + ' mois' : 'il y a plus d\'un an';
+  }
+  function ligneEnsemble(pid) {
+    const d = dernierEnsemble(pid);
+    if (!d) return '';
+    const l = String(d.label);
+    return '<small class="so-ensemble">Dernier moment ensemble : ' +
+      UI.esc(l.charAt(0).toLowerCase() + l.slice(1)) + ', ' + UI.esc(ilYa(d.at)) + '</small>';
+  }
+
+  /* ============================================================
+     N11 : Vu en magasin, pour qui ?
+
+     Une photo, puis un formulaire déjà rempli : l'objet (lu sur la
+     photo quand l'IA est là), le prix, l'endroit, et le proche d'un
+     toucher. L'idée rejoint « Sa liste » avec sa photo.
+     ============================================================ */
+  const CATS_VISION = ['vetements', 'parfums', 'livres', 'jeux', 'objets', 'experiences', 'restaurants', 'voyages', 'deco', 'autre'];
+  function vuEnMagasin(pid) {
+    const gens = people();
+    if (!gens.length) { UI.toast('Ajoute d\'abord un proche'); return acts.addPerson(); }
+    Photos.choisir(async (f) => {
+      if (!f) return;
+      let photo = null;
+      try { photo = await AI.shrink(f, 1100, 0.84); } catch (e) { UI.toast('Photo illisible'); return; }
+      let lu = {};
+      if (AI.available()) {
+        UI.toast('Je regarde la photo…');
+        try {
+          lu = await AI.vision([photo],
+            "Photo d'un objet vu en magasin, qu'on pense offrir. Donne le nom court et précis de l'objet (sans la marque), " +
+            "sa marque si elle est lisible, son prix si une étiquette est visible (avec le symbole €), et sa catégorie. " +
+            "Si un champ n'est pas lisible, laisse-le vide. N'invente rien.",
+            AI.T.obj({
+              nom: AI.T.str("L'objet, en quelques mots"),
+              marque: AI.T.str('La marque, ou vide'),
+              prix: AI.T.str('Le prix lu, ou vide'),
+              categorie: AI.T.enu(CATS_VISION, '')
+            }), { cache: false, temperature: 0.2 }) || {};
+        } catch (e) { lu = {}; }
+      }
+      const ici = (global.Ctx && Ctx.place && Ctx.place().name) || '';
+      const nom = [lu.nom, lu.marque].filter(Boolean).join(' · ');
+      const cat = SEED.GIFT_CATS.some((c) => c.id === lu.categorie) ? lu.categorie : 'objets';
+      const r = await UI.promptSheet('Vu en magasin', [
+        { name: 'photo', label: 'Photo', type: 'photo', value: photo, apercu: { photoUrl: photo } },
+        { name: 'nom', label: 'Quoi', value: nom, placeholder: 'Une bougie, un pull…' },
+        { name: 'prix', label: 'Prix', value: lu.prix || '', placeholder: '35 €' },
+        { name: 'magasin', label: 'Où', value: ici ? 'à ' + ici : '', placeholder: 'chez Fnac, à Lille…' },
+        { name: 'pour', label: 'Pour qui', type: 'tiles', value: pid && Store.find('people', pid) ? pid : gens[0].id,
+          options: gens.map((p) => ({ v: p.id, n: p.nom, ph: p.relation || 'cadeau' })) }
+      ], { submit: 'Ajouter à sa liste', photo: 'cadeau', teinte: ['#9C3D54', '#D0667E'], pasDeFocus: true });
+      if (!r || !r.nom || !r.pour) return;
+      const idee = { person: r.pour, nom: r.nom.trim(), cat: cat, prix: (r.prix || '').trim(), magasin: (r.magasin || '').trim(), source: 'magasin' };
+      if (/^data:/.test(r.photo || '')) {
+        try {
+          const saved = await Photos.save(r.photo, 'people', 900);
+          idee.photo = saved.id; idee.photoUrl = saved.url || null;
+        } catch (e) { UI.toast('Photo non gardée : mémoire pleine'); }
+      }
+      Store.add('gifts', idee);
+      const qui = Store.find('people', r.pour) || {};
+      UI.haptic('success');
+      UI.toast('Dans la liste de ' + (qui.nom || 'ce proche'));
+      if (personId === r.pour || !personId) {
+        if (root && root.isConnected) render();
+      }
+    }, { titre: 'Vu en magasin', sous: 'Une photo de l\'objet, et il rejoint sa liste.' });
+  }
+
+  /* ============================================================
+     Ce que les autres univers lisent (v14)
+     ============================================================ */
+  const allerPuis = (hash, fn) => {
+    if (global.App && App.go) App.go(hash);
+    if (fn) setTimeout(() => { try { fn(); } catch (e) { console.error(e); } }, 160);
+  };
+  /* Sa liste, ses favoris d'abord. */
+  const ideesDe = (pid) => gifts(pid).slice().sort((a, b) =>
+    (Store.isFav('gift', b.id) - Store.isFav('gift', a.id)) || ((b.priority || 0) - (a.priority || 0)) || ((a._at || 0) - (b._at || 0)));
+
+  /* C15 : les proches dont la date tombe d'ici `jours`, les plus
+     proches d'abord, avec trois idées de « Sa liste ». */
+  function prochains(jours) {
+    const lim = jours == null ? 14 : Number(jours);
+    try {
+      return people().map((p) => {
+        const d = prochaineDate(p);
+        if (!d || d.jours > lim) return null;
+        return {
+          id: p.id, nom: p.nom, relation: p.relation || '', photo: p.photo || null, photoUrl: p.photoUrl || null,
+          jours: d.jours, le: d.le,
+          idees: ideesDe(p.id).slice(0, 3).map((g) => ({ id: g.id, nom: g.nom })),
+          hash: '#/sortir/cadeaux/' + p.id
+        };
+      }).filter(Boolean).sort((a, b) => a.jours - b.jours);
+    } catch (e) { return []; }
+  }
+
+  /* La carte de moment du proche le plus proche (J-14 au plus). */
+  function moment() {
+    const p = prochains(14)[0];
+    if (!p) return null;
+    const sur = p.jours === 0 ? 'Aujourd\'hui' : p.jours === 1 ? 'Demain' : 'Dans ' + p.jours + ' jours';
+    const idee = p.idees[0];
+    return {
+      id: 'anniv:' + p.id,
+      prio: p.jours <= 3 ? 90 : 45,
+      icon: 'gift',
+      sur: sur,
+      titre: p.nom,
+      sous: idee ? 'Sa liste : ' + idee.nom : 'Sa liste est vide',
+      go: p.hash,
+      act: idee
+        ? { label: 'Trouver une idée', fn: () => allerPuis(p.hash, () => { if (personId === p.id) acts.roue(); }) }
+        : { label: 'Ajouter une idée', fn: () => allerPuis(p.hash, () => { if (personId === p.id) acts.addGift(); }) }
+    };
+  }
+
+  /* N6 : les idées cadeaux en favori. */
+  function favoris() {
+    try {
+      return Store.all('gifts').filter((g) => !g.offert && Store.isFav('gift', g.id)).map((g) => {
+        const p = Store.find('people', g.person);
+        return {
+          type: 'gift', id: g.id, nom: g.nom,
+          sous: p ? 'Pour ' + p.nom : 'Idée cadeau',
+          icon: 'gift',
+          ouvrir: () => allerPuis(p ? '#/sortir/cadeaux/' + p.id : '#/sortir/cadeaux', () => ouvrirCadeau(g.id))
+        };
+      });
+    } catch (e) { return []; }
+  }
+
   App.register('gifts', { mount: mount });
-  global.Gifts = { mount };
+  global.Gifts = { mount, prochains, moment, favoris, vuEnMagasin, dernierEnsemble };
 })(window);

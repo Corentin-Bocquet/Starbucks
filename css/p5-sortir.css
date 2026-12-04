@@ -1,0 +1,43 @@
+/* ============================================================
+   EVER 14 · zone Sortir (fusionné dans components.css à l'assemblage)
+
+   - Films : la nouvelle saison d'une série suivie (N5), en pastille
+     de verre sur l'affiche et dans la fiche.
+   - Cadeaux : la ligne « Dernier moment ensemble » (C12) et la photo
+     d'une idée vue en magasin (N11).
+   ============================================================ */
+
+/* Films : « Saison 4 disponible » sur l'affiche. Une pastille de
+   verre clair, lisible sur le fondu sombre de l'affiche. */
+.affiche .txt small.so-nouv {
+  display: inline-block; max-width: 100%;
+  margin-top: 5px; padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .01em;
+  opacity: 1; color: #fff;
+  background: rgba(255, 255, 255, .2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+
+/* Dans la fiche, la même information parmi les métadonnées. */
+.result .rmeta .so-nouv {
+  padding: 1px 9px; border-radius: 999px;
+  color: var(--ink); font-weight: 650;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+/* Cadeaux : une ligne grise de plus sous la date du proche. */
+.kp-tx small.so-ensemble {
+  font-size: 12px; line-height: 1.35; margin-top: 3px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* Une idée vue en magasin garde sa photo en tête de sa carte. */
+.so-cadeau-photo {
+  margin: -2px -2px 0; aspect-ratio: 4 / 3; overflow: hidden;
+  border-radius: var(--r-lg, 22px) var(--r-lg, 22px) 0 0;
+  background: var(--surface-2);
+}
+.so-cadeau-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }

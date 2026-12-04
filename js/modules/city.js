@@ -334,7 +334,10 @@
       if (pour !== city || !root || !root.isConnected) return;
       data = res;
       perime = false;
-      if (global.Game) Game.award('guide', 12);
+      /* « Découvrir une ville » : seulement le guide d'une ville
+         autre que celle où l'on est (B6). */
+      const ici = Ctx.place();
+      if (global.Game && !(ici && ici.name && villeSlug(ici.name) === villeSlug(pour))) Game.award('guide', 12);
       render(Date.now());
     } catch (e) {
       if (pour !== city || !root || !root.isConnected) return;

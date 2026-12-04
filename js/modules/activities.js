@@ -869,12 +869,15 @@
     Object.keys(tires).forEach((id) => { if (!out[id] || tires[id] > out[id]) out[id] = tires[id]; });
     return out;
   }
+  /* Les lieux récents : ceux des tirages et ceux des sorties faites
+     (le `venueId` de « activite »). L'ancienne famille
+     « etablissement » n'a jamais été écrite : on ne la lit plus. */
   function recentsLieux() {
-    const out = Reco.recentMap('etablissement', JOURS_RECENTS);
+    const out = {};
     const cut = Date.now() - JOURS_RECENTS * 86400e3;
-    Store.history('tirage', 400).forEach((h) => {
+    Store.history('activite', 200).concat(Store.history('tirage', 400)).forEach((h) => {
       const id = h.payload && h.payload.venueId;
-      if (id && h.at >= cut && !out[id]) out[id] = h.at;
+      if (id && h.at >= cut && (!out[id] || h.at > out[id])) out[id] = h.at;
     });
     return out;
   }
@@ -1100,6 +1103,8 @@
         location: venue ? (venue.adresse || nomLieu()) : (a.lieu || nomLieu()),
         description: a.isEvent ? a.description : a.nom,
         kind: 'activite',
+        sous: a.kind || null,
+        ref: { mod: 'activities', id: a.id },
         minutes: Cal.durationOf(a),
         date: a.isEvent ? a.debut : UI.day.today(),
         time: slotFree ? String(slotFree.getHours()).padStart(2, '0') + ':' + String(slotFree.getMinutes()).padStart(2, '0') : null
@@ -1130,12 +1135,17 @@
   function onYVa(btn, a, venue, opts) {
     if (btn.dataset.fait) return;
     const parHumeur = !!(a.isMood && opts.mood && global.Mood && Mood.etat(opts.mood));
+    /* Une idée planifiée aujourd'hui avec un proche (« Avec qui ? ») :
+       la sortie lui est rattachée (sa fiche, la tasse sociale). */
+    const person = personnePlanifiee(a);
     if (parHumeur) Mood.logFait(opts.mood, a);
     else {
-      Store.log('activite', {
+      const p = {
         id: a.id, label: a.nom, kind: a.kind, category: a.category, fait: true,
         venueId: venue ? venue.id : undefined, venue: venue ? venue.nom : undefined
-      });
+      };
+      if (person) p.person = person;
+      Store.log('activite', p);
     }
     const entree = Store.history(parHumeur ? 'humeur' : 'activite', 1)[0];
     if (global.Game) Game.award('sortie', 10);
@@ -1144,13 +1154,37 @@
     btn.innerHTML = Icon('check', 17) + 'C\'est noté';
     UI.haptic('success');
     if (root && root.isConnected) render();
-    UI.toast('Notée dans ton historique', 0, { label: 'Annuler', fn: () => {
+    const annuler = () => {
       if (entree) Store.del('history', entree.id);
       delete btn.dataset.fait;
       btn.classList.remove('fait');
       btn.innerHTML = Icon('check', 17) + 'On y va';
       if (root && root.isConnected) render();
+    };
+    /* C11 : au restaurant, au bar, au café… une fois le filet
+       « Annuler » écoulé, le toast devient « Noter le repas ? ». Rien
+       n'est écrit sans validation dans la feuille d'Alimentation. */
+    const repas = KINDS_REPAS.has(a.kind) && global.Food && typeof Food.noterDehors === 'function';
+    UI.toast('Notée dans ton historique', 0, { label: 'Annuler', fn: annuler, expire: !repas ? null : () => {
+      setTimeout(() => {
+        const t = document.getElementById('toast');
+        if (!btn.dataset.fait || (t && t.classList.contains('on'))) return;
+        UI.toast('Noter le repas ?', 6000, { label: 'Noter', fn: () => {
+          try { Food.noterDehors({ nom: venue ? venue.nom : a.nom, kind: a.kind, venue: venue ? venue.nom : null }); }
+          catch (e) { console.warn(e); }
+        } });
+      }, 60);
     } });
+  }
+  const KINDS_REPAS = new Set(['restaurant', 'brunch', 'bar', 'cafe', 'glacier', 'apero']);
+
+  /* L'id du proche avec qui cette idée est planifiée aujourd'hui
+     (événement d'agenda posé par « Avec qui ? »), sinon null. */
+  function personnePlanifiee(a) {
+    const today = UI.day.today();
+    const ev = Store.all('calendarEvents').find((e) => e.person && e.ref && e.ref.mod === 'activities' &&
+      String(e.ref.id) === String(a.id) && UI.day.key(e.at) === today);
+    return ev ? ev.person : null;
   }
 
   /* « Avec qui ? », l'étape qui manque à toutes les applications de
@@ -1160,7 +1194,7 @@
     const gens = global.Mood ? Mood.gens() : [];
     const duree = a.minutes || Cal.durationOf(a);
 
-    const planifier = (nom) => {
+    const planifier = (nom, personId) => {
       const slot = Cal.freeSlot(UI.day.today(), duree, 11, 22) ||
                    Cal.freeSlot(UI.day.add(UI.day.today(), 1), duree, 11, 22);
       const quand = slot || new Date();
@@ -1171,6 +1205,9 @@
           ? 'Proposé pour nourrir : ' + (Mood.molecule(a.molecule).court || Mood.molecule(a.molecule).nom)
           : a.nom,
         kind: 'activite', minutes: duree,
+        sous: a.kind || null,
+        person: personId || null,
+        ref: { mod: 'activities', id: a.id },
         date: UI.day.key(quand),
         time: String(quand.getHours()).padStart(2, '0') + ':' + String(quand.getMinutes()).padStart(2, '0')
       });
@@ -1183,7 +1220,7 @@
         'Poser un nom et une heure, c\'est ce qui fait la différence entre une bonne intention et un moment réel.</p>' +
         (gens.length
           ? '<div class="list">' + gens.map((g) =>
-              '<button class="rowitem" data-p="' + UI.attr(g.nom) + '">' +
+              '<button class="rowitem" data-p="' + UI.attr(g.nom) + '" data-pid="' + UI.attr(g.id) + '">' +
               '<span class="ic">' + Icon('user', 17) + '</span>' +
               '<span class="tx"><b>' + UI.esc(g.nom) + '</b>' +
               (g.relation ? '<small>' + UI.esc(g.relation) + '</small>' : '') + '</span>' +
@@ -1196,7 +1233,7 @@
         '</div>' +
       '</div>',
       { onMount: (s) => {
-        s.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => planifier(b.dataset.p));
+        s.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => planifier(b.dataset.p, b.dataset.pid));
         s.querySelector('[data-skip]').onclick = () => planifier(null);
         s.querySelector('[data-new]').onclick = async () => {
           const r = await UI.promptSheet('Avec qui ?', [
@@ -1204,8 +1241,8 @@
             { name: 'relation', label: 'Relation', placeholder: 'pote, frère, copine…' }
           ], 'Planifier');
           if (!r || !r.nom) return;
-          Store.add('people', { nom: r.nom, relation: r.relation });
-          planifier(r.nom);
+          const p = Store.add('people', { nom: r.nom, relation: r.relation });
+          planifier(r.nom, p && p.id);
         };
       } }
     );
@@ -1740,13 +1777,11 @@
      ces paires pour ne pas compter deux fois la même proposition. */
   function lignesHistorique() {
     const tirages = Store.history('tirage', 200);
-    const etabs = Store.history('etablissement', 200);
-    const acts = Store.history('activite', 200).filter((x) => !etabs.some((e) =>
-      e.payload && e.payload.act === x.payload.label && Math.abs(e.at - x.at) < 120e3));
+    const acts = Store.history('activite', 200);
     /* Les sorties faites depuis une humeur (« On y va ») sont notées
        sous « humeur » : elles comptent aussi. */
     const humeurs = Store.history('humeur', 200);
-    return tirages.concat(acts, etabs, humeurs).sort((a, b) => b.at - a.at);
+    return tirages.concat(acts, humeurs).sort((a, b) => b.at - a.at);
   }
 
   const estFait = (x) => (x.kind === 'activite' && x.payload && x.payload.fait) || x.kind === 'humeur';
@@ -1770,12 +1805,12 @@
     const paquets = {};
     h.forEach((x, i) => {
       const pl = x.payload || {};
-      const venue = x.kind === 'tirage' ? pl.venue : null;
+      const venue = (x.kind === 'tirage' || x.kind === 'activite') ? pl.venue : null;
       const nom = venue || pl.label || '';
       const kind = pl.kind || '';
       const fam = familleDe(kind);
       const act = Store.all('activities').find((a) => a.nom === nom);
-      const slugImg = (x.kind === 'etablissement' || venue)
+      const slugImg = venue
         ? (Vis.trouve(nom, 'activite') || (kind && Vis.KINDS[kind]) || 'lieu')
         : (act ? Vis.activite(act) : Vis.activite({ nom: nom, kind: kind, category: pl.category }));
       (paquets[fam] = paquets[fam] || []).push({
@@ -1832,7 +1867,69 @@
       { onMount: (sh) => onResult(a, sh.querySelector('[data-result]'), '', { pasDeLog: true }) });
   }
 
+  /* ============================================================
+     Ce que les autres univers lisent (v14)
+     ============================================================ */
+  /* C19 : la semaine de sorties. Une sortie, c'est un « On y va »
+     (activite faite, ou humeur), ou un moment de l'agenda posé avec
+     un proche et passé sans « On y va ». */
+  function semaine() {
+    try {
+      const cut = Date.now() - 7 * 86400e3;
+      const sociaux = (global.Mood && Mood.KINDS_SOCIAUX) || new Set();
+      const l = [];
+      Store.history('activite', 200).forEach((h) => {
+        const p = h.payload || {};
+        if (h.at < cut || !p.fait) return;
+        l.push({ label: p.venue || p.label || 'Une sortie', at: h.at, avec: !!p.person || sociaux.has(p.kind) });
+      });
+      Store.history('humeur', 200).forEach((h) => {
+        const p = h.payload || {};
+        if (h.at < cut) return;
+        l.push({ label: p.label || 'Une sortie', at: h.at, avec: !!p.avecQuelquun });
+      });
+      const deja = new Set(Store.history('activite', 200).filter((h) => h.payload && h.payload.person)
+        .map((h) => h.payload.person + '|' + UI.day.key(h.at)));
+      const now = Date.now();
+      Store.all('calendarEvents').forEach((e) => {
+        if (!e.person || e.kind !== 'activite' || e.at < cut || e.at + (e.minutes || 90) * 60000 > now) return;
+        if (deja.has(e.person + '|' + UI.day.key(e.at))) return;
+        l.push({ label: e.title, at: e.at, avec: true });
+      });
+      l.sort((a, b) => b.at - a.at);
+      return {
+        sorties: l.length,
+        avecQuelquun: l.filter((x) => x.avec).length,
+        derniere: l.length ? { label: l[0].label, at: l[0].at } : null
+      };
+    } catch (e) { return { sorties: 0, avecQuelquun: 0, derniere: null }; }
+  }
+
+  /* N6 : les idées et les adresses en favori. */
+  const allerPuis = (fn) => {
+    if (global.App && App.go) App.go('#/sortir/idees');
+    setTimeout(() => { try { fn(); } catch (e) { console.error(e); } }, 160);
+  };
+  function favoris() {
+    try {
+      const idees = Store.all('activities').filter((a) => Store.isFav('activity', a.id)).map((a) => ({
+        type: 'activity', id: a.id, nom: a.nom,
+        sous: 'Idée de sortie' + (a.city && a.city !== villeCourante() ? ' · ' + String(a.city).replace(/-/g, ' ') : ''),
+        icon: 'activity',
+        ouvrir: () => allerPuis(() => ouvrir(a.id))
+      }));
+      const lieux = Store.all('places').filter((p) => Store.isFav('place', p.id)).map((p) => ({
+        type: 'place', id: p.id, nom: p.nom,
+        sous: 'Adresse' + (p.adresse ? ' · ' + p.adresse : ''),
+        icon: 'pin',
+        ouvrir: () => allerPuis(() => ficheLieu(p.id))
+      }));
+      return idees.concat(lieux);
+    } catch (e) { return []; }
+  }
+
   global.Activities = {
+    semaine, favoris,
     mount, citySlug, lieu: placePicker, adresses: managePlaces, ouvrir, ficheLieu,
     tirage: ouvrirTirage,
     surprise: () => ouvrirTirage({ mode: 'surprise' }),
