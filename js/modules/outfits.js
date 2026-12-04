@@ -484,6 +484,62 @@
   const salesDe = (o) => piecesDe(o).filter(estSale);
   const garmentsSales = () => garments().filter(estSale);
 
+  /* ============================================================
+     Les pièces dormantes (N10)
+
+     Une pièce dort quand elle n'a pas été portée depuis 60 jours :
+     ni dans une tenue notée « Je la porte » (journal `tenue`, date
+     `porteLe` des tenues), ni depuis la dernière lessive (`ports`).
+     Une pièce jamais portée dort à partir de 60 jours dans la
+     penderie. Les sous-vêtements et les chaussettes ne comptent pas :
+     « ressortir ces chaussettes » ne dirait rien.
+
+     La penderie les montre sous un filtre ; la tenue du jour donne
+     un petit coup de pouce (+8) à une tenue qui en contient une, et
+     le dit dans son pourquoi.
+     ============================================================ */
+  const JOURS_DORMANTE = 60, BONUS_DORMANTE = 8;
+  const SANS_DORMANCE = ['sousvetement', 'chaussettes'];
+
+  /* Le dernier port connu de chaque pièce, en une passe. */
+  function derniersPorts() {
+    const m = new Map();
+    const noter = (id, t) => { if (id && t && (!m.has(id) || m.get(id) < t)) m.set(id, t); };
+    outfits().forEach((o) => { if (o.porteLe) (o.items || []).forEach((id) => noter(id, o.porteLe)); });
+    Store.history('tenue', 800).forEach((h) => {
+      if (h && h.payload) (h.payload.items || []).forEach((id) => noter(id, h.at));
+    });
+    return m;
+  }
+
+  /* L'état de sommeil de chaque pièce : { g, dernier, jours, jamais }. */
+  function sommeilPieces(now) {
+    now = now || Date.now();
+    const ports = derniersPorts();
+    /* Sans aucun « Je la porte » noté, tout dormirait : on ne dit rien. */
+    if (!ports.size && !garments().some((g) => g && (Number(g.ports) > 0 || estSale(g)))) return [];
+    return garments().filter((g) => g && SANS_DORMANCE.indexOf(g.slot) < 0 && !estSale(g) && !(Number(g.ports) > 0))
+      .map((g) => {
+        const dernier = ports.get(g.id) || null;
+        const ref = dernier || g._at || null;
+        return { g: g, dernier: dernier, jamais: !dernier, jours: ref ? Math.floor((now - ref) / 864e5) : null };
+      })
+      .filter((x) => x.jours == null || x.jours >= JOURS_DORMANTE)
+      .sort((a, b) => (b.jours == null ? 1e9 : b.jours) - (a.jours == null ? 1e9 : a.jours));
+  }
+  const dormantesIds = (now) => { try { return new Set(sommeilPieces(now).map((x) => x.g.id)); } catch (e) { return new Set(); } };
+
+  /* La pièce qui dort le plus dans une tenue, ou null. */
+  function piecesDormantesDe(o, c) {
+    const set = (c && c.dormantes) || dormantesIds();
+    if (!set.size) return null;
+    const l = piecesDe(o).filter((g) => typeof g === 'object' && set.has(g.id));
+    if (!l.length) return null;
+    const ports = derniersPorts();
+    const g = l.slice().sort((a, b) => (ports.get(a.id) || a._at || 0) - (ports.get(b.id) || b._at || 0))[0];
+    return { g: g, jamais: !ports.get(g.id) };
+  }
+
   /* L'empreinte d'une tenue : ses vêtements, triés, ou à défaut ses
      pièces inventées. Deux tenues de même empreinte sont la même
      tenue, quel que soit leur nom. */
@@ -511,7 +567,7 @@
      catégorie. Le même partout : mosaïque, fiche, éditeur, penderie,
      idées de l'IA et tenue de la météo. */
   const visuelPiece = (g, classe) => typeof g === 'string'
-    ? Vis.vetement(g, { classe: classe })
+    ? Vis.vetement(g, { slot: devinerSlot(g), classe: classe })
     : Vis.vetement(g, { slot: g.slot || devinerSlot(g.nom), classe: classe });
 
   function miniPiece(g) {
@@ -599,12 +655,80 @@
     ['classe', /entretien|r[ée]union|client|pr[ée]sentation|mariage|c[ée]r[ée]monie|rendez-vous pro/i],
     ['sport', /sport|salle|muscu|foot|running|course|yoga|padel|tennis|natation|piscine|v[ée]lo/i]
   ];
+  /* v14 : le type de la sortie passe avant les mots du titre. Une
+     « Soirée cinéma : Dune » posée par Films (`kind: 'media'`) se
+     regarde sur le canapé : elle n'impose aucun mood. Un dîner au
+     Bistrot posé par Idées (`sous: 'restaurant'`) appelle une tenue
+     de soirée même si son titre ne dit que « Le Bistrot ». Les mots
+     du titre ne servent plus qu'aux événements sans type (Google,
+     anciens événements). */
+  const SOUS_MOOD = {
+    soiree: ['restaurant', 'bar', 'apero', 'concert', 'vernissage', 'brunch', 'theatre', 'spectacle', 'festival'],
+    sport: ['sport', 'tennis', 'randonnee', 'velo', 'piscine', 'golf', 'vtt', 'trail', 'escalade', 'ski',
+      'ski-fond', 'snowboard', 'equitation', 'kitesurf', 'beach-volley', 'via-ferrata', 'canyoning', 'rafting', 'patinoire'],
+    classe: ['entretien', 'mariage', 'ceremonie']
+  };
+  /* Ce que la sortie est, dit dans le pourquoi : « Pour ton dîner au
+     Bistrot, 20 h ». */
+  const SOUS_NOM = {
+    restaurant: (h) => h >= 17 ? 'ton dîner' : 'ton déjeuner', brunch: () => 'ton brunch', bar: () => 'ton verre',
+    apero: () => 'ton apéro', concert: () => 'ton concert', vernissage: () => 'ton vernissage',
+    theatre: () => 'ta pièce de théâtre', spectacle: () => 'ton spectacle', festival: () => 'ton festival',
+    sport: () => 'ta séance', tennis: () => 'ton tennis', randonnee: () => 'ta randonnée', velo: () => 'ta sortie à vélo',
+    piscine: () => 'ta piscine', golf: () => 'ton golf', escalade: () => 'ta séance d\'escalade',
+    entretien: () => 'ton entretien', mariage: () => 'le mariage', ceremonie: () => 'la cérémonie'
+  };
+  const moodDuSous = (sous) => Object.keys(SOUS_MOOD).find((m) => SOUS_MOOD[m].indexOf(sous) >= 0) || null;
+  function heureCourte(t) {
+    const d = new Date(t);
+    if (isNaN(d.getTime())) return '';
+    return d.getHours() + ' h' + (d.getMinutes() ? ' ' + String(d.getMinutes()).padStart(2, '0') : '');
+  }
+  /* « au Bistrot », « à la Cantine », « à l'Atelier » ; sinon le nom
+     entre guillemets, sans deviner l'article. */
+  function chezLieu(titre) {
+    const t = court(titre);
+    let m;
+    if ((m = /^le\s+(.+)$/i.exec(t))) return ' au ' + m[1];
+    if ((m = /^les\s+(.+)$/i.exec(t))) return ' aux ' + m[1];
+    if ((m = /^la\s+(.+)$/i.exec(t))) return ' à la ' + m[1];
+    if ((m = /^l['’]\s*(.+)$/i.exec(t))) return ' à l\'' + m[1];
+    return ' : « ' + t + ' »';
+  }
+  function raisonAgenda(e) {
+    const h = heureCourte(e.start);
+    const nom = SOUS_NOM[e.sous] ? SOUS_NOM[e.sous](new Date(e.start).getHours()) : null;
+    const titre = String(e.title || '').trim();
+    if (!nom) return 'Pour « ' + court(titre) + ' »' + (h ? ', ' + h : '') + '.';
+    /* Un titre qui dit déjà la sortie (« Dîner chez Léa ») se cite tel quel. */
+    const plat = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]+/g, ' ').trim();
+    /* « Rando » pour une randonnée ne se répète pas. */
+    const redit = titre && plat(nom).indexOf(plat(titre)) >= 0;
+    const lieu = !titre || redit ? ''
+      : /d[îi]ner|d[ée]jeuner|brunch|ap[ée]ro|verre|concert|s[ée]ance|match/i.test(titre) ? ' : « ' + court(titre) + ' »'
+      : chezLieu(titre);
+    return 'Pour ' + nom + lieu + (h ? ', ' + h : '') + '.';
+  }
   function moodAgenda() {
     let evts = [];
     try { evts = global.Cal && Cal.dayEvents ? Cal.dayEvents() : []; } catch (e) { evts = []; }
-    for (const e of evts) {
+    if (!Array.isArray(evts)) evts = [];
+    /* Ce qui reste à venir aujourd'hui passe avant ce qui est fini. */
+    const now = Date.now();
+    const l = evts.filter(Boolean).slice().sort((a, b) =>
+      ((a.end || a.start || 0) < now ? 1 : 0) - ((b.end || b.start || 0) < now ? 1 : 0));
+    for (const e of l) {
+      /* Un film, une série ou un achat de cadeau ne s'habillent pas. */
+      if (e.kind === 'media' || e.kind === 'cadeau') continue;
+      if (e.sous) {
+        const m = moodDuSous(e.sous);
+        /* Type connu sans tenue dédiée (cinéma, musée…) : le titre ne
+           décide pas à sa place. */
+        if (m) return { mood: m, titre: e.title, raison: raisonAgenda(e) };
+        continue;
+      }
       const r = MOTS_AGENDA.find((x) => x[1].test(e.title || ''));
-      if (r) return { mood: r[0], titre: e.title };
+      if (r) return { mood: r[0], titre: e.title, raison: raisonAgenda(e) };
     }
     return null;
   }
@@ -614,7 +738,7 @@
     const m = Store.get('tenueMoodJour', null);
     if (m && m.day === UI.day.today()) return { mood: m.mood || null, source: 'choix' };
     const a = moodAgenda();
-    return a ? { mood: a.mood, source: 'agenda', titre: a.titre } : { mood: null, source: null };
+    return a ? { mood: a.mood, source: 'agenda', titre: a.titre, raison: a.raison } : { mood: null, source: null };
   }
 
   /* La météo du module si la page est montée, sinon celle du cache
@@ -656,7 +780,8 @@
     const md = moodDuJour();
     return { saison: saison, wx: wx, jr: jr, ressenti: ressenti, bas: bas,
       pluie: pluvieux(wx) || !!(jr && jr.pluieH != null), valables: saisonsValables(saison, ressenti),
-      mood: md.mood, moodSource: md.source, agenda: md.titre || null, now: Date.now() };
+      mood: md.mood, moodSource: md.source, agenda: md.titre || null, agendaRaison: md.raison || null,
+      dormantes: dormantesIds(Date.now()), now: Date.now() };
   }
 
   const cibleChaleur = (t) => t >= 26 ? 1 : t >= 20 ? 2 : t >= 13 ? 3 : t >= 5 ? 4 : 5;
@@ -687,6 +812,7 @@
     }
     if (c.mood && moodsDe(o).indexOf(c.mood) >= 0) s += 55;
     if (o.favori) s += 10;
+    if (piecesDormantesDe(o, c)) s += BONUS_DORMANTE;
     const j = joursDepuis(o.porteLe, c.now);
     if (j != null && j < 7) s *= 0.4;
     return Math.max(1, Math.round(s));
@@ -793,8 +919,12 @@
       if (v) r.push('À ajouter pour ' + (c.pluie && (froid || soir) ? 'la pluie et le soir' : c.pluie ? 'la pluie' : 'le soir') + ' : ' + nomPiece(v) + '.');
     }
     if (c.mood && moodsDe(o).indexOf(c.mood) >= 0) {
-      r.push(c.moodSource === 'agenda' && c.agenda ? 'Pour « ' + court(c.agenda) + ' ».' : 'Ton mood du jour : ' + moodName(c.mood) + '.');
+      r.push(c.moodSource === 'agenda' && c.agenda ? (c.agendaRaison || 'Pour « ' + court(c.agenda) + ' ».')
+        : 'Ton mood du jour : ' + moodName(c.mood) + '.');
     }
+    /* N10 : une pièce qui dort au fond de la penderie. */
+    const dort = piecesDormantesDe(o, c);
+    if (dort) r.push((dort.jamais ? 'Pour étrenner une pièce : ' : 'Pour ressortir une pièce oubliée : ') + nomPiece(dort.g) + '.');
     const lessive = noteLessive(o, c);
     if (lessive) r.push(lessive);
 
@@ -806,7 +936,8 @@
     else if (ch != null && Math.abs(ch - cible) <= 0.8) r.push('La bonne épaisseur pour la journée.');
 
     const j = joursDepuis(o.porteLe, c.now);
-    if (j != null && j >= 10) r.push('Pas portée depuis ' + j + ' jours.');
+    if (dort) { /* déjà dit : la pièce qui dort */ }
+    else if (j != null && j >= 10) r.push('Pas portée depuis ' + j + ' jours.');
     else if (o.favori) r.push('Une de tes préférées.');
     else if (!o.porteLe) r.push('Pas encore portée.');
     if (!r.length) {
@@ -869,7 +1000,8 @@
           return nom + (ch != null ? ' (chaleur ' + Math.round(ch) + '/5)' : '');
         }).join(', ') +
         ' ; ' + (j == null ? 'jamais portée' : (j === 0 ? 'portée aujourd\'hui' : 'portée il y a ' + j + ' jour' + (j > 1 ? 's' : ''))) +
-        (o.favori ? ' ; favorite' : '');
+        (o.favori ? ' ; favorite' : '') +
+        (piecesDormantesDe(o, c) ? ' ; contient une pièce pas portée depuis ' + JOURS_DORMANTE + ' jours (bonus léger)' : '');
     };
     return "Choisis LA tenue du jour parmi mes tenues enregistrées, listées plus bas. Tu ne composes rien et tu " +
       "n'ajoutes aucune pièce : tu renvoies l'identifiant exact d'une de ces tenues.\n\n" +
@@ -1277,7 +1409,7 @@
   });
 
   /* Une piece avec sa vraie photo quand elle existe. */
-  function carteVetement(g) {
+  function carteVetement(g, sous) {
     const aPhoto = g.photo || g.photoUrl;
     return '<button class="kart' + (estSale(g) ? ' sale' : '') + '" data-kart="' + UI.attr(g.id) + '">' +
       '<span class="vis">' + (aPhoto
@@ -1290,12 +1422,31 @@
         : '') +
       (estSale(g) ? '<span class="lv-pastille">Au sale</span>' : '') +
       '<span class="tx"><b>' + UI.esc(g.nom) + '</b>' +
-      '<small>' + UI.esc(slotName(g.slot)) + '</small></span>' +
+      '<small>' + UI.esc(sous || slotName(g.slot)) + '</small></span>' +
       '</button>';
+  }
+
+  /* Le filtre de la penderie : par catégorie (par défaut) ou les
+     pièces qui dorment. Il ne vit que le temps de la session. */
+  let filtreDormantes = false;
+  const texteSommeil = (x) => x.jamais ? 'Jamais portée' : 'Portée il y a ' + x.jours + ' j';
+  function filtresPenderie(dorment) {
+    if (!dorment.length) { filtreDormantes = false; return ''; }
+    return '<div class="chips tv2-filtres st-filtres" role="radiogroup" aria-label="Filtrer la penderie">' +
+      '<button class="chip' + (!filtreDormantes ? ' on' : '') + '" role="radio" aria-checked="' + !filtreDormantes + '" data-dormantes="">' +
+        'Toutes <span class="n">' + garments().length + '</span></button>' +
+      '<button class="chip' + (filtreDormantes ? ' on' : '') + '" role="radio" aria-checked="' + filtreDormantes + '" data-dormantes="1">' +
+        Icon('moon', 14) + 'Pas portées depuis ' + JOURS_DORMANTE + ' jours <span class="n">' + dorment.length + '</span></button>' +
+    '</div>';
+  }
+  function grilleDormantes(dorment) {
+    return '<p class="muted st-dort-aide">Elles dorment au fond de la penderie : la tenue du jour leur donne un coup de pouce.</p>' +
+      '<div class="kgrille trois st-dormantes">' + dorment.map((x) => carteVetement(x.g, texteSommeil(x))).join('') + '</div>';
   }
 
   function wardrobeView() {
     const all = garments();
+    const dorment = all.length ? sommeilPieces() : [];
     /* Toutes les catégories principales sont là, même vides : une
        catégorie vide est grisée et s'ouvre sur « ajouter ». */
     const cats = SEED.GARMENT_SLOTS.filter((sl) => bySlot(sl.id).length || ['haut', 'bas', 'chaussures', 'veste', 'accessoire'].indexOf(sl.id) >= 0)
@@ -1317,12 +1468,14 @@
         'l\'IA reconnaît la pièce, sa couleur et sa saison. Touche une catégorie pour y ajouter directement.</p>') +
       photoSyncBlock(all) +
       ligneLaverie(all) +
+      filtresPenderie(dorment) +
+      (filtreDormantes ? grilleDormantes(dorment) :
       '<div class="kgrille penderie">' + cats.map((c) =>
         '<button class="kart catpiece' + (c.n ? '' : ' gris') + '" data-cat="' + UI.attr(c.id) + '">' +
           '<span class="vis">' + Vis.html(PHOTO_SLOT[c.id] || 'haut', { classe: 'fond' }) + '</span>' +
           (c.n ? '<span class="badge">' + c.n + '</span>' : '<span class="badge plus">' + Icon('plus', 13) + '</span>') +
           '<span class="tx"><b>' + UI.esc(c.titre) + '</b><small>' + UI.esc(c.sous) + '</small></span>' +
-        '</button>').join('') + '</div>' +
+        '</button>').join('') + '</div>') +
       '</div>';
   }
 
@@ -1950,6 +2103,10 @@
     ['haut',       /t-shirt|tee-shirt|chemise|pull|sweat|polo|debardeur|hoodie|robe|top/i]
   ];
   function devinerSlot(type) {
+    /* Mots entiers, sans accents, le plus tôt dans le nom l'emporte
+       (Vis.slotDe) ; l'ancienne liste reste en repli. */
+    const v = global.Vis && typeof Vis.slotDe === 'function' ? Vis.slotDe(type) : null;
+    if (v) return v;
     const t = String(type || '');
     for (const [slot, re] of MOTS_SLOT) if (re.test(t)) return slot;
     return 'haut';
@@ -2624,6 +2781,12 @@
       Store.set('tenuesDeSaison', on); UI.haptic('select'); render();
     });
     root.querySelectorAll('[data-mood]').forEach((b) => b.onclick = () => { UI.haptic('select'); ouvrirMoodTenues(b.dataset.mood); });
+    root.querySelectorAll('[data-dormantes]').forEach((b) => b.onclick = () => {
+      const on = !!b.dataset.dormantes;
+      if (on === filtreDormantes) return;
+      filtreDormantes = on; UI.haptic('select'); render();
+    });
+    root.querySelectorAll('[data-kart]').forEach((b) => b.onclick = () => openGarment(b.dataset.kart));
   }
 
   const acts = {
@@ -2673,6 +2836,55 @@
      « Je la porte » lancé d'Aujourd'hui ne doit plus la redessiner. */
   function unmount() { root = null; }
 
+  /* ============================================================
+     Pour le bilan du dimanche et Mes favoris (v14)
+
+     semaine() : les tenues notées « Je la porte » ces 7 derniers
+     jours, les pièces qui dorment, et la tenue la plus portée.
+     favoris() : les tenues favorites, au format commun des favoris ;
+     chaque ligne ouvre la fiche de la tenue dans Style.
+     ============================================================ */
+  function semaine() {
+    try {
+      const cut = Date.now() - 7 * 864e5;
+      const l = Store.history('tenue', 200).filter((h) => h && (h.at || 0) >= cut && h.payload && h.payload.id);
+      const compte = {};
+      l.forEach((h) => { compte[h.payload.id] = (compte[h.payload.id] || 0) + 1; });
+      /* La plus portée ; à égalité, la plus récente (le journal est
+         trié du plus récent au plus ancien). */
+      let tenue = null, max = 0;
+      l.forEach((h) => {
+        const id = h.payload.id;
+        if (compte[id] > max) {
+          const o = Store.find('outfits', id);
+          max = compte[id];
+          tenue = { id: id, nom: (o && o.nom) || h.payload.nom || 'Tenue' };
+        }
+      });
+      return { portees: l.length, dormantes: sommeilPieces().length, tenue: tenue };
+    } catch (e) {
+      return { portees: 0, dormantes: 0, tenue: null };
+    }
+  }
+
+  function favoris() {
+    try {
+      return outfits().filter((o) => o.favori && piecesDe(o).length).map((o) => {
+        const n = Number(o.nbPorte) || 0;
+        return {
+          type: 'tenue', id: o.id, nom: o.nom || moodName(moodsDe(o)[0]), icon: 'shirt',
+          sous: surtitre(o) + (n ? ' · portée ' + n + ' fois' : ''),
+          ouvrir: () => {
+            if (global.App && App.go) App.go('#/style/tenues');
+            setTimeout(() => { try { ouvrirTenue(o.id); } catch (e) {} }, 160);
+          }
+        };
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
   App.register('outfits', { mount: mount, unmount: unmount });
   global.Outfits = {
     mount, definirPortrait, portraitSource, duJour,
@@ -2689,6 +2901,7 @@
     autre: () => autre(),
     changer: () => changer(),
     porteeAujourdhui: () => { const j = lireJour(); return j && j.porte ? j.porte : null; },
+    semaine, favoris,
     moodsDe, saisonsDe
   };
 })(window);

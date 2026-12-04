@@ -492,6 +492,35 @@
   const PAR_DEFAUT = { haut: 'haut', bas: 'jean', chaussures: 'baskets', veste: 'blouson',
     accessoire: 'accessoires', sousvetement: 'sous-vetement', chaussettes: 'chaussettes' };
 
+  /* ============================================================
+     La catégorie d'une pièce d'après son nom
+
+     Les noms courts trompaient l'ancienne devinette : « Derbies » et
+     « Boots » tombaient dans les hauts, « Écharpe » aussi (l'accent),
+     et « Pull élégant » devenait un accessoire (le « gant »
+     d'élégant). On compare des mots entiers, sur le texte sans
+     accents, et le mot trouvé le plus tôt l'emporte : une « chemise
+     en jean » est un haut, une « veste en jean » une veste.
+     ============================================================ */
+  const SLOT_MOTS = [
+    ['chaussures', /\b(baskets?|sneakers?|bottes?|bottines?|boots|chaussures?|mocassins?|loafers?|derby|derbies|richelieu|sandales?|tongs?|escarpins?|espadrilles?|converse|claquettes?|tennis|chelsea)\b/],
+    ['veste', /\b(vestes?|blousons?|manteaux?|parkas?|doudounes?|blazers?|trench|gilets?|cabans?|perfecto|bombers?|anoraks?|impermeables?|imper|coupe vent|pardessus|duffle|teddy|veston)\b/],
+    ['bas', /\b(jeans?|pantalons?|chinos?|shorts?|jupes?|joggings?|joggers?|bermudas?|leggings?|cargos?|survetements?)\b/],
+    ['chaussettes', /\b(chaussettes?|socquettes?)\b/],
+    ['sousvetement', /\b(calecons?|boxers?|slips?|sous vetements?|maillot de corps)\b/],
+    ['accessoire', /\b(casquettes?|bonnets?|echarpes?|ceintures?|sacs?|sacoches?|montres?|lunettes?|bijoux?|chapeaux?|gants?|cravates?|foulards?|bob|bracelets?|colliers?|noeud papillon)\b/],
+    ['haut', /\b(t shirts?|tee shirts?|tees?|tshirts?|chemises?|surchemises?|pulls?|pullovers?|sweats?|sweatshirts?|polos?|debardeurs?|hoodies?|robes?|tops?|cardigans?|col roule|marcel|henley|blouses?|maillots?)\b/]
+  ];
+  function slotDe(texte) {
+    const n = norm(texte);
+    let mieux = null;
+    SLOT_MOTS.forEach((x) => {
+      const m = x[1].exec(n);
+      if (m && (!mieux || m.index < mieux.i)) mieux = { i: m.index, slot: x[0] };
+    });
+    return mieux ? mieux.slot : null;
+  }
+
   /* Une chemise n'a pas la même allure en blanc, en bleu ou en noir :
      la couleur principale choisit l'image la plus proche. */
   function clarte(hex) {
@@ -522,6 +551,17 @@
         const m = r[1].exec(nom);
         if (m && (!mieux || m.index < mieux.i)) mieux = { i: m.index, s: r[0] };
       }));
+      /* La catégorie lue dans le nom passe devant un sous-type trouvé
+         plus loin : une « écharpe en laine » n'est pas un t-shirt, des
+         « chaussettes de sport » ne sont pas un t-shirt technique. */
+      const c = slotDe(nom);
+      if (c) {
+        const m = SLOT_MOTS.find((x) => x[0] === c)[1].exec(nom);
+        if (!mieux || (m && m.index < mieux.i)) {
+          const r = SOUS_TYPES[c].find((x) => x[1].test(nom));
+          mieux = { i: m ? m.index : 0, s: r ? r[0] : PAR_DEFAUT[c] };
+        }
+      }
       s = mieux ? mieux.s : 'haut';
     }
     if (s === 'chemise') {
@@ -556,5 +596,5 @@
       '</span></span>';
   }
 
-  global.Vis = { trouve, activite, src, url, html, vetement, sousType, norm, KINDS, DISPO, SET, BASE };
+  global.Vis = { trouve, activite, src, url, html, vetement, sousType, slotDe, norm, KINDS, DISPO, SET, BASE };
 })(window);

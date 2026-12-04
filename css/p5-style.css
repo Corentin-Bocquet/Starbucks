@@ -1,0 +1,8 @@
+/* ============================================================
+   v14, zone Style : pièces dormantes (N10)
+   Le filtre reprend les puces de verre de « Mes tenues » ; la
+   grille reprend .kgrille.trois de « Toute la penderie ».
+   ============================================================ */
+.st-filtres { margin: 2px 0 12px; }
+.st-dort-aide { font-size: 13px; line-height: 1.4; margin: -2px 0 12px; }
+.st-dormantes .kart .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
