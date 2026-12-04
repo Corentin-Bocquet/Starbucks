@@ -20,7 +20,7 @@
      healthDays  [{ day: 'AAAA-MM-JJ', steps, sleep (min), hrRest,
                     hrv, resp, spo2, bpSys, bpDia, weight, exercise,
                     alcool, humeur, stress }]
-     meals       [{ day, kcal, prot, fiber, sugar, sodium }]
+     meals       [{ day, kcal, prot, fiber, sugar, sodium, verres }]
      mood        { saisieRecente: bool, joursSansLien: n | null }
      goals       { steps, sleep, kcal, prot, fiber, sugar, sodium }
      options     workouts [{ start (ms), minutes }],
@@ -275,15 +275,34 @@
     /* ---------- Alcool (7 jours) ----------
        Repère de Santé publique France : 10 verres par semaine au
        maximum, pas plus de 2 par jour. */
-    const alc = valeurs(j7, 'alcool');
+    /* Les cocktails notés « J'ai bu ça » portent leurs verres
+       (`meals[].verres`, 10 g d'alcool pur chacun). Pour un jour, on
+       prend le plus grand de la saisie et du journal, jamais la somme :
+       c'est souvent le même verre noté deux fois. */
+    const verresJournal = {};
+    (e.meals || []).forEach((m) => {
+      if (!m || !m.day || m._del) return;
+      const v = num(m.verres);
+      if (v) verresJournal[m.day] = (verresJournal[m.day] || 0) + v;
+    });
+    const alc = [];
+    let duJournal = false;
+    j7.forEach((d) => {
+      const saisi = num(d.alcool), jr = verresJournal[d.day] || 0;
+      if (saisi == null && !jr) return;
+      if (jr > (saisi || 0)) duJournal = true;
+      alc.push(Math.max(saisi || 0, jr));
+    });
     if (alc.length) {
       const tot = alc.reduce((a, b) => a + b, 0), maxi = Math.max.apply(null, alc);
+      const nv = (v) => (Math.round(v * 10) % 10 ? virgule(Math.round(v * 10) / 10) : entier(v)) + ' verre' + (v >= 2 ? 's' : '');
+      const source = duJournal ? 'Verres notés et cocktails de ton journal.' : 'Total des verres notés.';
       if (tot > 10 || maxi > 4) {
         signal({ id: 'alcool', domaine: 'sante', titre: 'Alcool', niveau: 'surveiller',
-          valeur: entier(tot) + ' verre' + (tot > 1 ? 's' : '') + ' sur 7 jours',
-          repere: 'repère : 10 par semaine, 2 par jour', texte: maxi > 4 ? 'Dont ' + entier(maxi) + ' verres en une journée.' : 'Total des verres notés.',
+          valeur: nv(tot) + ' sur 7 jours',
+          repere: 'repère : 10 par semaine, 2 par jour', texte: maxi > 4 ? 'Dont ' + nv(maxi) + ' en une journée.' : source,
           conseil: 'Deux jours sans alcool cette semaine.' });
-      } else bien('alcool', 'Alcool', entier(tot) + ' verre' + (tot > 1 ? 's' : '') + ' sur 7 jours');
+      } else bien('alcool', 'Alcool', nv(tot) + ' sur 7 jours');
     }
 
     /* ---------- Lien social ----------

@@ -116,7 +116,7 @@
 
     { cle: 'eau',      nom: 'Eau',            groupe: 'Autres', art: 'goutte',   teinte: '#3D95D8', unite: 'L',  fmt: (v) => v.toFixed(1).replace('.', ','), pas: '0.1' },
     { cle: 'cafe',     nom: 'Cafés',          groupe: 'Autres', art: 'tasse',    teinte: '#8A4B1E', unite: '',   fmt: (v) => Math.round(v), bas: true },
-    { cle: 'alcool',   nom: 'Verres d\'alcool', groupe: 'Autres', art: 'verre',  teinte: '#6B2A4E', unite: '',   fmt: (v) => Math.round(v), bas: true },
+    { cle: 'alcool',   nom: 'Verres d\'alcool', groupe: 'Autres', art: 'verre',  teinte: '#6B2A4E', unite: '',   fmt: (v) => Math.round(v * 10) % 10 ? (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') : Math.round(v), bas: true, pas: '0.1' },
     { cle: 'ecrans',   nom: 'Temps d\'écran', groupe: 'Autres', art: 'appareil', teinte: '#5A6371', unite: 'h',  fmt: (v) => v.toFixed(1).replace('.', ','), pas: '0.5', bas: true }
   ];
 
@@ -157,8 +157,62 @@
     return METRIQUES.filter((m) => jours.some((d) => d[m.cle] != null && d[m.cle] !== ''));
   }
 
-  const daily = () => Store.all('healthDays').map(avecAlias);
+  /* ============================================================
+     Le journal d'Alimentation, lu par Santé (C7)
+
+     L'eau, les cafés et les verres d'alcool se notent déjà dans
+     Alimentation (« + 25 cl », « J'ai bu ça »). Santé les lit au
+     lieu de les redemander : une seule mesure par chiffre. Une
+     saisie à la main reste possible ; pour un jour, on garde la plus
+     grande des deux, jamais la somme, et `_journal` dit d'où vient
+     la valeur. Rien n'est écrit : c'est une lecture.
+     ============================================================ */
+  const JOURNAL_JOURS = 60;
+  let memo = null;
+  if (Store.on) Store.on('*', (evt) => {
+    if (/^coll:(healthDays|meals)$/.test(evt) || /^setting:water\./.test(evt)) memo = null;
+  });
+  function journaux() {
+    if (!global.Food || typeof Food.journal !== 'function') return {};
+    const debut = UI.day.add(UI.day.today(), -(JOURNAL_JOURS - 1));
+    const par = {};
+    Store.all('meals').forEach((m) => { if (m && m.day >= debut) (par[m.day] || (par[m.day] = [])).push(m); });
+    const out = {};
+    for (let i = 0; i < JOURNAL_JOURS; i++) {
+      const k = UI.day.add(UI.day.today(), -i);
+      const j = Food.journal(k, par[k] || []);
+      if (j.eau > 0 || j.cafes > 0 || j.verres > 0) out[k] = j;
+    }
+    return out;
+  }
+  function avecJournal(d, j) {
+    if (!j) return d;
+    const out = Object.assign({}, d), src = {};
+    const eauL = j.eau > 0 ? Math.round(j.eau / 100) / 10 : null;
+    if (eauL != null && !(Number(out.eau) >= eauL)) { out.eau = eauL; src.eau = true; }
+    if (j.cafes > 0 && !(Number(out.cafe) >= j.cafes)) { out.cafe = j.cafes; src.cafe = true; }
+    if (j.verres > 0 && !(Number(out.alcool) >= j.verres)) { out.alcool = j.verres; src.alcool = true; }
+    if (Object.keys(src).length) out._journal = src;
+    return out;
+  }
+  function daily() {
+    if (memo && Date.now() - memo.at < 3000) return memo.val;
+    const lignes = Store.all('healthDays').map(avecAlias);
+    const js = journaux();
+    jsMemo = js;
+    const vus = new Set();
+    const val = lignes.map((d) => { vus.add(d.day); return avecJournal(d, js[d.day]); });
+    /* Un jour sans saisie Santé mais avec de l'eau ou un café notés. */
+    Object.keys(js).forEach((k) => { if (!vus.has(k)) val.push(avecJournal({ day: k }, js[k])); });
+    memo = { at: Date.now(), val: val };
+    return val;
+  }
+  let jsMemo = {};
+  /* Le journal d'un jour (lu avec daily, donc sur 60 jours). */
+  const journalDu = (k) => { daily(); return jsMemo[k] || null; };
   const dayOf = (k) => daily().find((d) => d.day === k) || null;
+  /* La saisie de ce jour, telle qu'enregistrée (sans le journal). */
+  const saisieDe = (k) => Store.all('healthDays').find((d) => d.day === k) || null;
   const goals = () => Object.assign({ steps: 10000, exercise: 30, active: 500, sleep: 450 }, Store.get('healthGoals', {}));
 
   function lastDays(n) {
@@ -355,6 +409,7 @@
        quatre mesures du quotidien, le sport et les deux gestes.
        Tout le reste se replie. */
     const tendances = has ? trendBlock(days) + workoutsBlock() : '';
+    const nuits = has ? nuitsComparees() : null;
     const nSignaux = b.lignes.length + b.autres.length;
     const sync = Store.get('healthSync', null);
     root.innerHTML = '<div class="wrap">' +
@@ -365,6 +420,7 @@
       bandeauSync() +
       (rien ? '' : '<div class="section replis">' +
         (tendances ? repli('tendances', 'Tendances', range === 365 ? 'Sur un an' : 'Sur ' + range + ' jours', rangeBar() + tendances) : '') +
+        (nuits ? repli('nuits', 'Tes nuits', nuits.lignes.some((l) => l.ecart != null) ? 'Ce qui les allonge ou les raccourcit' : nuits.n + ' nuits notées sur 30 jours', nuitsHtml(nuits)) : '') +
         repli('ia', 'Explique-moi (IA)', 'Un verdict et trois actions', insightContenu()) +
         (b.vide ? '' : repli('signaux', 'Signaux à surveiller',
           nSignaux ? pluriel(nSignaux, 'signal', 'signaux') + ' · ' + pluriel(b.ok.length, 'point va bien', 'points vont bien')
@@ -392,7 +448,7 @@
     return '<div class="barrejour">' +
       '<button data-jour="-1" aria-label="Jour précédent">' + Icon('back', 17) + '</button>' +
       '<span class="tx"><b>' + UI.esc(UI.day.label(jour)) + '</b>' +
-        (dayOf(jour) ? '<small>Journée renseignée</small>' : '<small>Rien de noté</small>') + '</span>' +
+        (saisieDe(jour) ? '<small>Journée renseignée</small>' : '<small>Rien de noté</small>') + '</span>' +
       '<button data-jour="1" aria-label="Jour suivant"' + (futur ? ' disabled' : '') + '>' + Icon('next', 17) + '</button>' +
       '</div>';
   }
@@ -437,11 +493,75 @@
     return '<div class="section" style="padding-top:10px"><div class="mesures datees">' + T.map((t) => {
       const dp = dernierJour(t[1], jour);
       const v = dp ? t[3](Number(dp[t[1]])) : '–';
-      return '<button class="mesure avecvis" data-detail="' + t[1] + '" data-label="' + UI.attr(t[0]) + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
+      const veille = t[1] === 'sleep' && dp ? ligneVeille(dp.day) : '';
+      return '<button class="mesure avecvis' + (veille ? ' mg-avecveille' : '') + '" data-detail="' + t[1] + '" data-label="' + UI.attr(t[0]) + '">' + Vis.html(t[2], { classe: 'mvis3d' }) +
         '<span class="mtx"><small>' + t[0] + '</small>' + valeur(v) +
           (dp ? '<small class="mdate">' + UI.esc(fraicheur(dp.day)) + '</small>' : '') +
+          (veille ? '<small class="mg-veille">' + UI.esc(veille) + '</small>' : '') +
         '</span></button>';
     }).join('') + '</div></div>';
+  }
+
+  /* ============================================================
+     La veille explique la nuit (C2)
+
+     La nuit notée le jour J suit la journée J-1 (Apple Santé range
+     le sommeil au jour du réveil). Des verres après 18 h ou un café
+     après 14 h, la veille : une ligne grise sous la tuile. Rien si
+     la veille était sans rien. Un constat, pas un jugement.
+     ============================================================ */
+  const nVerres = (v) => v < 1.5 ? 'un verre' : Math.round(v) + ' verres';
+  function ligneVeille(jourNuit) {
+    const j = journalDu(UI.day.add(jourNuit, -1));
+    if (!j) return '';
+    const bouts = [];
+    if (j.verresSoir > 0) bouts.push(nVerres(j.verresSoir));
+    if (j.cafesTard === 1) bouts.push('un café à ' + Math.floor(j.heureCafeTard) + ' h');
+    else if (j.cafesTard > 1) bouts.push(j.cafesTard + ' cafés après 14 h');
+    return bouts.length ? 'Après ' + bouts.join(' et ') : '';
+  }
+
+  /* ============================================================
+     Tes nuits (N9)
+
+     Sur 30 jours, trois comparaisons simples, chacune seulement
+     avec au moins 5 nuits de chaque côté : après de l'alcool ou
+     sans, après un café passé 14 h ou sans, après une séance ou
+     sans. Une moyenne, pas une cause, et pas un avis médical.
+     ============================================================ */
+  function nuitsComparees() {
+    const nuits = lastDays(30).filter((d) => Number(d.sleep) > 0);
+    if (nuits.length < 5) return null;
+    const jourDeMontre = {};
+    Store.all('workouts').forEach((w) => { if (w && w.start) jourDeMontre[UI.day.key(w.start)] = true; });
+    const parJour = {}; daily().forEach((d) => { parJour[d.day] = d; });
+    const facteurs = [
+      { id: 'alcool', avec: 'après de l\'alcool', sans: 'sans alcool la veille',
+        test: (v) => { const r = parJour[v]; return !!(r && Number(r.alcool) > 0); } },
+      { id: 'cafe', avec: 'après un café passé 14 h', sans: 'sans café l\'après-midi',
+        test: (v) => { const j = journalDu(v); return !!(j && j.cafesTard > 0); } },
+      { id: 'sport', avec: 'après une séance', sans: 'les jours sans séance',
+        test: (v) => !!((global.Sport && Sport.duJour && Sport.duJour(v).seances) || jourDeMontre[v]) }
+    ];
+    const moyenne = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+    const lignes = facteurs.map((f) => {
+      const avec = [], sans = [];
+      nuits.forEach((d) => (f.test(UI.day.add(d.day, -1)) ? avec : sans).push(Number(d.sleep)));
+      if (avec.length < 5 || sans.length < 5) return { f: f, avec: avec.length, sans: sans.length, ecart: null };
+      return { f: f, avec: avec.length, sans: sans.length, ecart: Math.round(moyenne(avec) - moyenne(sans)) };
+    });
+    return { n: nuits.length, lignes: lignes };
+  }
+  function nuitsHtml(c) {
+    const pretes = c.lignes.filter((l) => l.ecart != null);
+    const phrase = (l) => Math.abs(l.ecart) < 10
+      ? 'Pas d\'écart net ' + l.f.avec + ' : moins de 10 min.'
+      : 'Tes nuits durent en moyenne ' + UI.fmt.dur(Math.abs(l.ecart)).trim() + ' de ' + (l.ecart < 0 ? 'moins ' : 'plus ') + l.f.avec + '.';
+    return (pretes.length ? '<div class="list">' + pretes.map((l) =>
+        '<div class="rowitem mg-nuit"><span class="tx"><b>' + UI.esc(phrase(l)) + '</b>' +
+          '<small>' + l.avec + ' nuit' + (l.avec > 1 ? 's' : '') + ' ' + UI.esc(l.f.avec) + ', ' + l.sans + ' ' + UI.esc(l.f.sans) + '</small></span></div>').join('') + '</div>'
+      : '<p class="muted" style="font-size:13px;line-height:1.5">' + c.n + ' nuits notées sur 30 jours. Il en faut au moins 5 de chaque côté pour comparer (avec ou sans alcool, café l\'après-midi, séance).</p>') +
+      '<p class="b2pied">Des moyennes sur tes nuits, pas une cause. À surveiller, pas un avis médical.</p>';
   }
 
   /* Le sport a sa page : ici, une seule ligne qui y mène. */
@@ -466,7 +586,7 @@
   /* Les deux gestes du quotidien, et les objectifs. Un seul bouton
      séance : il demande ensuite musculation ou autre sport. */
   function actionsSante() {
-    const rempli = dayOf(jour);
+    const rempli = saisieDe(jour);
     return '<div class="section" style="padding-top:12px"><div class="actsante">' +
       '<button class="btn primary lg" data-act="manual">' + Icon(rempli ? 'edit' : 'plus', 18) + '<span>' + (rempli ? 'Modifier ce jour' : 'Saisir ce jour') + '</span></button>' +
       '<button class="btn lg" data-act="seance">' + Icon('plus', 18) + '<span>Séance</span></button>' +
@@ -628,6 +748,13 @@
     return Mood.joursSansLien();
   }
 
+  /* Les repas, avec les verres des cocktails notés avant la 14 (C1). */
+  function repasAvecVerres() {
+    const l = Store.all('meals');
+    if (!global.Food || typeof Food.verresDe !== 'function') return l;
+    return l.map((m) => (m.verres == null && m.codex && m.codex.tab === 'ck') ? Object.assign({}, m, { verres: Food.verresDe(m) }) : m);
+  }
+
   const BILAN_VIDE = { niveau: 'ok', titre: 'Pas encore assez de données pour un bilan.', lignes: [], autres: [], ok: [], nJours: 0, vide: true,
     nutrition: { jour: { n: 0, remarques: [] }, semaine: { nJours: 0, lignes: [], ok: [] } } };
 
@@ -638,7 +765,7 @@
       return Bilan.calculer({
         today: day || UI.day.today(),
         healthDays: daily(),
-        meals: Store.all('meals'),
+        meals: repasAvecVerres(),
         mood: { saisieRecente: seul != null, joursSansLien: seul },
         goals: Object.assign({}, global.Food ? Food.goals() : {}, goals()),
         workouts: Store.all('workouts'),
@@ -1142,6 +1269,7 @@
   async function manualDay() {
     const k = jour;
     const cur = dayOf(k) || {};
+    const deJournal = cur._journal || {};
     const champs = [];
     GROUPES.forEach((g) => {
       const dedans = METRIQUES.filter((m) => m.groupe === g);
@@ -1161,7 +1289,8 @@
           step: m.stockeEnMinutes ? '0.25' : (m.pas || '1'),
           max: m.max,
           inputmode: (m.pas || m.stockeEnMinutes) ? 'decimal' : 'numeric',
-          value: val != null ? val : ''
+          value: val != null ? val : '',
+          hint: deJournal[m.cle] ? 'Depuis ton journal' : undefined
         });
       });
     });
@@ -1181,6 +1310,9 @@
     METRIQUES.forEach((m) => {
       const v = res[m.cle];
       if (v === undefined) return;
+      /* Une valeur venue du journal et laissée telle quelle n'est pas
+         une saisie : elle reste au journal, qui suivra s'il change. */
+      if (deJournal[m.cle] && v !== '' && Number(v) === Number(cur[m.cle])) return;
       if (v === '' || !isFinite(Number(v))) {
         /* Store.put fusionne : sans un `null` explicite, l'ancienne
            valeur restait. On vide aussi la clé importée qui
@@ -1193,6 +1325,9 @@
       row[m.cle] = m.stockeEnMinutes ? Math.round(Number(v) * 60) : Number(v);
       n++;
     });
+    const sienne = saisieDe(k);
+    if (sienne && sienne.id) cur.id = sienne.id;
+    else delete cur.id;
     if (cur.id) {
       const fusion = Object.assign({}, Store.find('healthDays', cur.id) || {}, row);
       const reste = Object.keys(fusion).filter((c) => c !== 'day' && c !== 'id' && c.charAt(0) !== '_' &&
@@ -1326,6 +1461,16 @@
      et les constats chiffrés du bilan. */
   function saisir() { jour = UI.day.today(); return manualDay(); }
 
-  global.Health = { mount, today, lastDays, goals, streakActive, TYPES, saisir, bilan: (day) => calculBilan(day || UI.day.today()) };
+  /* Pour le bilan du dimanche (N2) : la forme des 7 derniers jours,
+     un feu, une phrase, quatre lignes au plus. */
+  function momentSemaine() {
+    const b = calculBilan(UI.day.today());
+    if (!b || b.vide) return null;
+    const lignes = b.lignes.map((l) => ({ titre: l.titre, valeur: l.valeur }))
+      .concat(b.ok.map((x) => ({ titre: x.titre, valeur: x.valeur }))).slice(0, 4);
+    return { feu: FEU[b.niveau] || 'neutre', phrase: b.titre, lignes: lignes };
+  }
+
+  global.Health = { mount, today, lastDays, goals, streakActive, TYPES, saisir, momentSemaine, bilan: (day) => calculBilan(day || UI.day.today()) };
   App.register('health', { mount: mount });
 })(window);

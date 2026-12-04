@@ -13,6 +13,16 @@
   const prefs = () => Object.assign({ cat: 'all', favOnly: false, listId: null }, Store.get('foodRoulPrefs', {}));
   const setPrefs = (p) => Store.set('foodRoulPrefs', Object.assign(prefs(), p));
 
+  /* L'objectif du jour (séance comprise) quand Alimentation le donne,
+     sinon l'objectif de base. */
+  function objectif() {
+    if (!global.Food) return { kcal: 2400, prot: 150 };
+    const g = Food.goals();
+    if (typeof Food.objectifJour !== 'function') return g;
+    const o = Food.objectifJour(UI.day.today());
+    return Object.assign({}, g, { kcal: o.kcal, prot: o.prot });
+  }
+
   function pool() {
     const p = prefs();
     let list = Store.all('foods');
@@ -109,6 +119,48 @@
   }
   const catNom = (c) => (SEED.FOOD_CATS.find((x) => x.id === c) || {}).nom || '';
 
+  /* ============================================================
+     Le temps qu'il fait (C6)
+
+     Lu dans le cache météo déjà tenu par Sortir et la tenue, sans
+     appel réseau. Les aliments n'ont pas de température : on la
+     devine au nom (« fondue », « soupe » : chaud ; « glace »,
+     « poke » : frais), ou on prend `temp` s'il existe.
+     ============================================================ */
+  function meteo() {
+    if (!global.Ctx || typeof Ctx.place !== 'function') return null;
+    try {
+      const p = Ctx.place();
+      const c = Store.get('wx:' + Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2), null);
+      if (!c || !c.data || Date.now() - (c.at || 0) > 3 * 3600e3) return null;
+      return c.data;
+    } catch (e) { return null; }
+  }
+  function envieMeteo() {
+    const w = meteo();
+    if (!w) return null;
+    const t = w.feels != null ? w.feels : w.temp;
+    if ((t != null && t < 8) || w.rain) return { temp: 'chaud', t: t, rain: !!w.rain };
+    if (t != null && t > 24) return { temp: 'glace', t: t };
+    return null;
+  }
+  const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const CHAUD = /fondue|raclette|tartiflette|soupe|veloute|potage|gratin|pot.au.feu|bourguignon|blanquette|cassoulet|choucroute|ramen|pho|curry|dahl|dal |chili|lasagne|hachis|ragout|caramel|ribs|puree|crepe|gaufre|chocolat chaud|vin chaud|the |tisane|pancake|croque|quiche|pizza/;
+  const FRAIS = /glace|sorbet|granite|smoothie|milkshake|frappe|salade|sushi|poke|gaspacho|ceviche|tartare|carpaccio|melon|pasteque|mojito|spritz|limonade|ice tea|the glace|bowl/;
+  function tempDe(f) {
+    if (f.temp === 'chaud' || f.temp === 'glace') return f.temp;
+    const n = ' ' + norm(f.nom) + ' ';
+    if (FRAIS.test(n)) return 'glace';
+    if (CHAUD.test(n)) return 'chaud';
+    return null;
+  }
+  /* La phrase du « Pourquoi », quand la météo a pesé. */
+  function phraseMeteo(f, env) {
+    if (!env || tempDe(f) !== env.temp) return '';
+    if (env.temp === 'chaud') return env.t != null && env.t < 8 ? 'il fait ' + env.t + '°, un plat chaud' : 'il pleut, un plat chaud';
+    return 'il fait ' + env.t + '°, quelque chose de frais';
+  }
+
   function weightOf(f) {
     let w = 50;
     if (Store.isFav('food', f.id)) w += 25;
@@ -119,6 +171,8 @@
     const h = new Date().getHours();
     if (f.cat === 'alcool' && h < 16) w *= 0.15;
     if (f.cat === 'sucre' && h < 10) w *= 0.6;
+    const env = envieMeteo();
+    if (env) { const t = tempDe(f); if (t === env.temp) w *= 1.6; else if (t) w *= 0.7; }
     return Math.max(1, w);
   }
 
@@ -188,8 +242,10 @@
     UI.haptic('launch');
     const all = Store.all('foods');
     if (!all.length) { UI.toast('Ta liste est vide'); return; }
-    const t = global.Food ? Food.totals(Food.entries()) : { kcal: 0, prot: 0 };
-    const g = global.Food ? Food.goals() : { kcal: 2400, prot: 150 };
+    /* Toujours aujourd'hui, quel que soit le jour affiché dans
+       Alimentation (B2), et l'objectif du jour, séance comprise. */
+    const t = global.Food ? Food.totals(Food.entries(UI.day.today())) : { kcal: 0, prot: 0 };
+    const g = objectif();
 
     /* Pondération contextuelle : s'il manque des protéines, le salé
        remonte ; si le quota calorique est explosé, le sucré descend. */
@@ -210,6 +266,8 @@
     bits.push(new Date().getHours() + ' h');
     if (t.kcal) bits.push(Math.round(t.kcal) + ' kcal déjà consignées');
     if (t.prot < g.prot * 0.6) bits.push('il te manque des protéines');
+    const pm = phraseMeteo(winner, envieMeteo());
+    if (pm) bits.push(pm);
     box.innerHTML = card(winner).replace('</h3>', '</h3><div class="rwhy" style="margin-top:10px"><b>Pourquoi ? </b>' + UI.esc(bits.join(', ')) + '.</div>');
     bindCard(box, winner);
     Store.log('aliment', { id: winner.id, label: winner.nom });
@@ -312,8 +370,8 @@
      qui reste dans la journée et la famille déjà mangée. */
   const FAMILLE = { sale: 'de salé', sucre: 'de sucré', boisson: 'de boisson', alcool: 'd\'alcool', commander: 'de plat à commander' };
   function choixLocal(list) {
-    const g = global.Food ? Food.goals() : { kcal: 2400, prot: 150 };
-    const t = global.Food ? Food.totals(Food.entries()) : { kcal: 0, prot: 0 };
+    const g = objectif();
+    const t = global.Food ? Food.totals(Food.entries(UI.day.today())) : { kcal: 0, prot: 0 };
     const reste = (g.kcal || 2400) - t.kcal;
     const manqueProt = t.prot < (g.prot || 150) * 0.6;
     const h = new Date().getHours();
@@ -344,6 +402,8 @@
     if (manqueProt) bits.push('il te manque des protéines');
     const fam = FAMILLE[f.cat];
     if (fam && !dejaCat[f.cat]) bits.push('pas encore ' + fam + ' aujourd\'hui');
+    const pm = phraseMeteo(f, envieMeteo());
+    if (pm) bits.push(pm);
     return { f: f, pourquoi: bits.join(', ') + '.' };
   }
 
@@ -367,7 +427,8 @@
       return montrerChoix(c.f, c.pourquoi, raison);
     };
     if (!AI.available()) return repli('Choix fait sur ton appareil, sans IA.');
-    const g = Food.goals(), t = Food.totals(Food.entries());
+    const g = objectif(), t = Food.totals(Food.entries(UI.day.today()));
+    const env = envieMeteo();
     const list = items.map((f) => f.nom).slice(0, 120);
     UI.openSheet('<div class="mbody">' + UI.thinking('Je regarde ta journée…') + '</div>');
     let res = null;
@@ -376,7 +437,7 @@
         "Choisis dans cette liste ce qui va le mieux maintenant.\n\n" +
         "LISTE : " + list.join(' | ') + "\n\n" +
         "Déjà mange aujourd'hui : " + Math.round(t.kcal) + " kcal sur " + g.kcal + ", " + Math.round(t.prot) + " g de protéines sur " + g.prot + ".\n" +
-        "Heure : " + new Date().getHours() + " h.\n\n" +
+        "Heure : " + new Date().getHours() + " h." + (env ? " Météo : " + (env.temp === 'chaud' ? 'froid ou pluie, envie de chaud' : 'chaud, envie de frais') + "." : "") + "\n\n" +
         "Choisis exactement un aliment de la liste, et explique en une phrase, sans flatterie.",
         AI.T.obj({ choix: AI.T.str('Nom exact repris de la liste'), pourquoi: AI.T.str('Une phrase') }),
         { cache: false, temperature: 0.8 });
@@ -402,5 +463,43 @@
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
-  global.FoodRoulette = { mount, ouvrir };
+  /* ============================================================
+     Pour Aujourd'hui et « Mes favoris »
+     ============================================================ */
+  /* « On mange quoi ? » entre 11 h 30 et 13 h 30, tant que rien
+     n'est noté au déjeuner. */
+  function moment() {
+    const now = new Date(), h = now.getHours() + now.getMinutes() / 60;
+    if (h < 11.5 || h >= 13.5) return null;
+    const list = Store.all('foods');
+    if (!list.length || !global.Food) return null;
+    const auj = UI.day.today();
+    if (Food.entries(auj).some((m) => m.slot === 'midi')) return null;
+    let sous = 'Trois idées de ta liste, ou la roue';
+    /* Le plat le mieux placé (goûts, favoris, heure, météo), sans
+       tirage : la carte ne change pas à chaque redessin. */
+    try {
+      const top = list.map((f) => ({ f: f, w: weightOf(f) })).sort((a, b) => b.w - a.w)[0];
+      if (top) sous = 'Pourquoi pas : ' + top.f.nom;
+    } catch (e) {}
+    return {
+      id: 'midi:' + auj, prio: 40, icon: 'fork', sur: 'Midi', titre: 'On mange quoi ?', sous: sous,
+      go: '#/manger/delices',
+      act: { label: 'Choisis pour moi', fn: () => {
+        if (global.App && App.go) App.go('#/manger/delices');
+        setTimeout(() => aiPick(), 320);
+      } }
+    };
+  }
+  function favoris() {
+    return Store.all('foods').filter((f) => Store.isFav('food', f.id)).map((f) => ({
+      type: 'plat', id: f.id, nom: f.nom, sous: 'Délices · ' + catNom(f.cat), icon: catIcon(f.cat),
+      ouvrir: () => {
+        if (global.App && App.go) App.go('#/manger/delices');
+        setTimeout(() => ouvrir(f.id), 260);
+      }
+    }));
+  }
+
+  global.FoodRoulette = { mount, ouvrir, moment, favoris };
 })(window);

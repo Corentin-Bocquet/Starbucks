@@ -25,7 +25,7 @@
     fav: new Set(), stock: { sb: new Set(), ck: new Set(), mm: new Set() },
     wiz: { sb: [null, null, null], ck: [null, null, null], mm: [null, null, null] },
     cat: { sb: 'all', ck: 'all', mm: 'all' },
-    moment: null, pileTout: false
+    moment: null, pileTout: false, sansCafe: false
   };
 
   function loadState() {
@@ -95,6 +95,11 @@
   }
   const creations = (t) => Store.all('creations').filter((c) => c.tab === (t || S.tab)).map(completer);
   const ALL = (t) => creations(t).concat(DATA[t] ? DATA[t]() : []);
+  /* Ce que les listes montrent : tout, sauf quand « Ce soir, sans
+     café » est actif dans le Café (C3). Les fiches, le journal et
+     les autres modules lisent toujours ALL. */
+  const sansCafeine = (d) => !(Number(d.caf) > 0) || /d[ée]ca/i.test((d.nom || '') + ' ' + (d.tag || []).join(' '));
+  const LISTE = (t) => (t === 'sb' && S.sansCafe) ? ALL(t).filter(sansCafeine) : ALL(t);
   const estCreation = (d) => !!(d && d.cree);
 
   /* Vignette de remplacement : une creation n'a pas de photo, mais
@@ -151,7 +156,7 @@
      respectent le plus de choix), en relâchant le dernier critère. */
   const MINI = 5;
   function results() {
-    const all = ALL(S.tab), n = WIZ[S.tab].length;
+    const all = LISTE(S.tab), n = WIZ[S.tab].length;
     const exact = all.filter((d) => passes(d, n));
     if (exact.length >= MINI) return { list: exact, exact: exact.length, depth: n };
     const choix = S.wiz[S.tab];
@@ -192,7 +197,7 @@
       if (w.every((x) => tags.indexOf(x) >= 0)) return 4;
       return 5;
     };
-    return ALL(S.tab)
+    return LISTE(S.tab)
       .filter((d) => !monBar() || doable(d, 'ck'))
       .filter((d) => { const s = N(searchable(d)); return w.every((x) => s.indexOf(x) >= 0); })
       .map((d, i) => ({ d: d, s: score(d), i: i }))
@@ -316,18 +321,18 @@
 
     if (S.q) {
       const l = searchHits();
-      app.innerHTML = '<div class="section"><div class="sechead"><h2>Recherche</h2><span>' + l.length + ' résultat' + (l.length > 1 ? 's' : '') + '</span></div>' +
+      app.innerHTML = ligneSansCafe() + '<div class="section"><div class="sechead"><h2>Recherche</h2><span>' + l.length + ' résultat' + (l.length > 1 ? 's' : '') + '</span></div>' +
         interMonBar() +
         (l.length ? '<div class="rail" style="margin-top:14px">' + l.map(card).join('') + '</div>'
                   : UI.empty('search', 'Rien trouvé', monBar()
                     ? "Rien avec ton bar. Coupe « Avec ce que j'ai » pour chercher dans tous les cocktails."
                     : "Essaie un ingrédient, un nom d'alcool, ou vide la barre.")) +
         '</div>' + boutonCreer();
-      bindCards(app); bindCreer(app); bindMonBar(app); Imagerie.peupler(app); renderFoot(); return;
+      bindCards(app); bindCreer(app); bindMonBar(app); bindSansCafe(app); Imagerie.peupler(app); renderFoot(); return;
     }
 
     if (S.all) {
-      app.innerHTML = allView(); bindCards(app); bindCreer(app); bindMonBar(app); Imagerie.peupler(app);
+      app.innerHTML = ligneSansCafe() + allView(); bindCards(app); bindCreer(app); bindMonBar(app); bindSansCafe(app); Imagerie.peupler(app);
       app.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { S.cat[S.tab] = b.dataset.c; render(); });
       app.querySelectorAll('[data-retourwiz]').forEach((b) => b.onclick = () => { S.all = false; UI.haptic('light'); render(); hautDeListe(); });
       renderFoot(); return;
@@ -340,9 +345,9 @@
     }
     /* La carte « Inventer avec l'IA » ferme la page à chaque étape
        (le résultat l'a déjà dans son bloc). */
-    app.innerHTML = wizView() + (S.step === 0 ? plusFaits() : '') +
+    app.innerHTML = ligneSansCafe() + wizView() + (S.step === 0 ? plusFaits() : '') +
       (S.step < WIZ[S.tab].length ? boutonCreer() : '');
-    bindCards(app); bindWiz(); bindCreer(app); renderFoot();
+    bindCards(app); bindWiz(); bindCreer(app); bindSansCafe(app); renderFoot();
     Imagerie.peupler(app);
   }
 
@@ -380,6 +385,7 @@
         '<button class="chip ' + (!S.moment ? 'on' : '') + '" data-moment="">Tout</button>' +
         moments.map((o) => '<button class="chip ' + (S.moment === o.v ? 'on' : '') + '" data-moment="' + UI.attr(o.v) + '">' + UI.esc(o.n) + '</button>').join('') +
       '</div></div>' +
+      (!S.moment || S.moment === 'plat' ? rangeeCeSoir() : '') +
       (une ? '<div class="section" style="padding-top:12px">' + rcarte(une, true) + '</div>' : '') +
       (reste.length ? '<div class="section" style="padding-top:12px"><div class="rgrille">' + reste.map((d) => rcarte(d)).join('') + '</div></div>'
         : (!une ? UI.empty('pot', 'Rien pour ce moment', 'Choisis un autre moment ou invente un plat.') : '')) +
@@ -394,6 +400,7 @@
       c.onclick = (e) => { if (e.target.closest('[data-fav]')) return; openIt(c.dataset.id); };
       activable(c);
     });
+    app.querySelectorAll('[data-cesoir]').forEach((b) => b.onclick = () => { UI.haptic('light'); openIt(b.dataset.cesoir); });
   }
 
   /* Café et bar : sous le premier choix, les boissons qu'on refait
@@ -401,20 +408,31 @@
   function plusFaits() {
     /* Même règle que l'assistant : interrupteur actif, seulement ce
        que le bar permet de faire. */
-    const all = ALL(S.tab).filter((d) => !monBar() || doable(d, 'ck'));
+    const all = LISTE(S.tab).filter((d) => !monBar() || doable(d, 'ck'));
     const favs = all.filter((d) => S.fav.has(KEY(d)));
     const best = all.filter((d) => !S.fav.has(KEY(d)) && (d.tag || []).some((t) => /best|classique|incontournable|iconique/i.test(t)));
-    const l = favs.concat(best).concat(all.filter((d) => favs.indexOf(d) < 0 && best.indexOf(d) < 0)).slice(0, 10);
+    let l = favs.concat(best).concat(all.filter((d) => favs.indexOf(d) < 0 && best.indexOf(d) < 0));
+    /* La météo du moment range le Café (C6) : du chaud d'abord quand
+       il fait froid ou qu'il pleut, du glacé quand il fait chaud. Les
+       favoris restent devant, rien n'est retiré. */
+    const voulu = S.tab === 'sb' ? tempVoulue() : null;
+    if (voulu) {
+      const va = (d) => voulu === 'chaud' ? (d.temp2 || d.temp) === 'chaud' : /glace|mixe/.test(d.temp2 || d.temp || '');
+      const nf = l.filter((d) => !S.fav.has(KEY(d)));
+      l = l.filter((d) => S.fav.has(KEY(d))).concat(nf.filter(va), nf.filter((d) => !va(d)));
+    }
+    l = l.slice(0, 10);
     if (!l.length) return '';
     return '<div class="section"><div class="secbar"><h2>' + (favs.length ? 'Tes favoris' : 'Les plus faits') + '</h2>' +
-      '<button class="lientout" data-toutvoir>Tout voir</button></div>' +
+      '<span class="mg-liens">' + (S.tab === 'ck' ? '<button class="lientout" data-recevoir>Recevoir</button>' : '') +
+      '<button class="lientout" data-toutvoir>Tout voir</button></span></div>' +
       '<div class="rail pfaits">' + l.map(card).join('') + '</div></div>';
   }
 
   function allView() {
     /* Même règle que l'assistant et « Les plus faits » : avec
        l'interrupteur actif, seulement ce que le bar permet. */
-    const all = ALL(S.tab).filter((d) => !monBar() || doable(d, 'ck')), c = S.cat[S.tab];
+    const all = LISTE(S.tab).filter((d) => !monBar() || doable(d, 'ck')), c = S.cat[S.tab];
     const list = c === 'all' ? all : all.filter((d) => d.cat === c);
     let chips = '<button class="chip ' + (c === 'all' ? 'on' : '') + '" data-c="all">Tout <span class="n">' + all.length + '</span></button>';
     CATLIST[S.tab]().forEach((x) => {
@@ -450,7 +468,7 @@
   function countFor(idx, val) {
     const save = S.wiz[S.tab][idx];
     S.wiz[S.tab][idx] = val;
-    const n = ALL(S.tab).filter((d) => passes(d, idx + 1)).length;
+    const n = LISTE(S.tab).filter((d) => passes(d, idx + 1)).length;
     S.wiz[S.tab][idx] = save;
     return n;
   }
@@ -568,6 +586,7 @@
   function bindWiz() {
     const app = UI.$('#codexApp');
     app.querySelectorAll('[data-toutvoir]').forEach((b) => b.onclick = () => { S.all = true; render(); hautDeListe(); });
+    app.querySelectorAll('[data-recevoir]').forEach((b) => b.onclick = () => { UI.haptic('light'); recevoir(); });
     app.querySelectorAll('[data-pletout]').forEach((b) => b.onclick = () => { S.pileTout = true; UI.haptic('light'); render(); });
     app.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => {
       S.pileTout = false;
@@ -1073,7 +1092,9 @@
     }
     if (tab === 'ck') {
       const e = kcalCocktail(d);
-      return { nom: d.nom, kcal: e.kcal, caf: e.caf || 0, qty: 1, unit: 'verre', src: 'codex', estime: true, codex: { tab: 'ck', id: d.id } };
+      const v = verresCocktail(d);
+      return Object.assign({ nom: d.nom, kcal: e.kcal, caf: e.caf || 0, qty: 1, unit: 'verre', src: 'codex', estime: true, codex: { tab: 'ck', id: d.id } },
+        v > 0 ? { verres: v } : {});
     }
     const e = kcalRecette(d), n = o.parts || 1;
     return { nom: d.nom, kcal: e.kcal != null ? Math.round(e.kcal * n) : null, qty: n, unit: e.unite, src: 'codex', estime: true, codex: { tab: 'mm', id: d.id } };
@@ -1142,9 +1163,14 @@
         };
         const del = s.querySelector('[data-delcrea]');
         if (del) del.onclick = () => supprimerCreation(d.id);
+        const cu = s.querySelector('[data-cuisine]');
+        if (cu) cu.onclick = () => { UI.closeSheet(); setTimeout(() => modeCuisine(d), 220); };
       }
     });
-    Store.log('codex-open', { id: id, tab: tab, nom: d.nom });
+    /* Plus de `codex-open` dans le journal (B5) : chaque fiche ouverte
+       repoussait les 800 entrées au serveur et chassait celles qui
+       comptent. Un compteur local suffit à Progression. */
+    Store.set('dernier.codexVus', (Number(Store.get('dernier.codexVus', 0)) || 0) + 1);
   }
 
   /* ============================================================
@@ -1260,6 +1286,7 @@
       '<p class="mdesc">' + UI.esc(d.desc) + '</p>' +
       numsMM(d) +
       blocJournal(d) +
+      ((d.steps || []).length > 1 ? '<button class="btn soft block mg-cuisiner" data-cuisine>' + Icon('pot', 17) + 'Cuisiner pas à pas</button>' : '') +
       stockLine(d) +
       '<div class="blk"><h4>Ingrédients</h4>' +
       grilleIngredients(d.ing.map((i) => ligneIngredient(i.n, i.q, '', '', estCreation(d))).join(''), estCreation(d)) + '</div>' +
@@ -1299,7 +1326,7 @@
     const all = ALL(t), ok = all.filter((d) => doable(d, t)).length;
     const best = meilleurAchat(t);
     const quoi = t === 'ck' ? 'cocktails' : t === 'sb' ? 'boissons' : 'recettes';
-    const courses = shopping().length;
+    const courses = lignesCourses().filter((x) => !x.fait).length;
     UI.$('#drawer').setAttribute('role', 'dialog');
     UI.$('#drawer').setAttribute('aria-label', NOMSTOCK[t]);
     UI.$('#drawer').innerHTML =
@@ -1341,19 +1368,154 @@
     dr.querySelector('[data-courses]').onclick = () => { closeDrawer(); ouvrirCourses(); };
   }
 
-  /* La liste de courses : ce qui manque pour faire tes favoris. */
+  /* ============================================================
+     La liste de courses, cochable (N4, C9)
+
+     Trois sources, une liste : ce qui manque pour refaire tes
+     favoris (calculé), ce que « Recevoir » y a envoyé, et les lignes
+     ajoutées à la main. Le coché vit dans le réglage synchronisé
+     `courses` ({ cle, nom, fait, at }). Cocher un ingrédient du Café,
+     du Bar ou des Recettes le coche aussi dans Ma cuisine / Mon bar :
+     les « faisables » et le meilleur achat se recalculent.
+     ============================================================ */
+  const etatCourses = () => (Store.get('courses', []) || []).filter((x) => x && x.cle);
+  const saveCourses = (l) => Store.set('courses', l);
+  const cleStock = (cle) => {
+    const p = String(cle).split(':');
+    return p.length === 2 && STOCKDEF[p[0]] && STOCKNAME[p[0]][p[1]] ? { t: p[0], k: p[1] } : null;
+  };
+  /* Ce qui manque aux favoris, une ligne par paire onglet et clé. */
+  function manquesFavoris() {
+    const need = new Map();
+    S.fav.forEach((k) => {
+      const p = k.split(':'), t = p[0], id = p[1];
+      if (!S.stock[t]) return;
+      const d = ALL(t).find((x) => x.id === id);
+      if (d) missing(d, t).forEach((m) => need.set(t + ':' + m, STOCKNAME[t][m] || m));
+    });
+    return need;
+  }
+  function lignesCourses() {
+    const etat = etatCourses();
+    const par = new Map(etat.map((x) => [x.cle, x]));
+    const out = [];
+    manquesFavoris().forEach((nom, cle) => {
+      const e = par.get(cle);
+      out.push({ cle: cle, nom: nom, fait: !!(e && e.fait), at: e ? e.at : 0 });
+      par.delete(cle);
+    });
+    par.forEach((e) => {
+      const st = cleStock(e.cle);
+      /* Coché dans Ma cuisine entre-temps : c'est acheté. */
+      out.push(Object.assign({}, e, { fait: !!e.fait || !!(st && S.stock[st.t].has(st.k)) }));
+    });
+    return out;
+  }
+  const ouDe = (cle) => { const st = cleStock(cle); return st ? OU[st.t] : ''; };
+  /* Le texte d'une ligne, pour copier ou télécharger. */
+  const texteLigne = (x) => x.nom + (ouDe(x.cle) ? ' (' + ouDe(x.cle) + ')' : '');
+
+  function majEtat(cle, champs) {
+    const l = etatCourses();
+    const i = l.findIndex((x) => x.cle === cle);
+    if (i >= 0) l[i] = Object.assign({}, l[i], champs);
+    else l.push(Object.assign({ cle: cle, nom: champs.nom || cle, fait: false, at: Date.now() }, champs));
+    saveCourses(l);
+  }
+  /* Ajouter des ingrédients manquants à la liste (Recevoir). */
+  function ajouterCourses(tab, cles) {
+    const l = etatCourses();
+    let n = 0;
+    cles.forEach((k) => {
+      const cle = tab + ':' + k;
+      const e = l.find((x) => x.cle === cle);
+      if (e) { if (e.fait) { e.fait = false; n++; } return; }
+      l.push({ cle: cle, nom: STOCKNAME[tab][k] || k, fait: false, at: Date.now() });
+      n++;
+    });
+    saveCourses(l);
+    return n;
+  }
+
+  function cocherCourse(x, sh, dessiner) {
+    const st = cleStock(x.cle);
+    const fait = !x.fait;
+    if (st) {
+      const t = st.t;
+      const avant = ALL(t).filter((d) => doable(d, t)).length;
+      if (fait) S.stock[t].add(st.k); else S.stock[t].delete(st.k);
+      saveStock(t);
+      majEtat(x.cle, { nom: x.nom, fait: fait, at: Date.now() });
+      const apres = ALL(t).filter((d) => doable(d, t)).length;
+      UI.haptic(fait ? 'success' : 'tick');
+      if (fait) {
+        const gain = apres - avant;
+        const quoi = t === 'ck' ? 'cocktail' : t === 'sb' ? 'boisson' : 'recette';
+        UI.toast(x.nom + ' dans ' + NOMSTOCK[t] + (gain > 0 ? ' · ' + gain + ' ' + quoi + (gain > 1 ? 's' : '') + ' de plus' : ''), 5000, {
+          label: 'Annuler', fn: () => {
+            S.stock[t].delete(st.k); saveStock(t);
+            majEtat(x.cle, { fait: false });
+            if (sh && sh.isConnected) dessiner();
+            render();
+          } });
+      }
+      render();
+    } else {
+      majEtat(x.cle, { nom: x.nom, fait: fait, at: Date.now() });
+      UI.haptic(fait ? 'success' : 'tick');
+    }
+    if (sh && sh.isConnected) dessiner();
+  }
+
   function ouvrirCourses() {
-    const l = shopping();
-    UI.openSheet('<div class="mbody" style="padding-top:6px">' +
-      '<h2 style="font-size:22px">Liste de courses</h2>' +
-      '<p class="mdesc">' + (l.length ? 'Ce qui manque pour refaire tes favoris.' : 'Rien ne manque pour tes favoris. Ajoute un cœur sur une fiche pour qu\'elle compte ici.') + '</p>' +
-      (l.length ? '<div class="list" style="margin-top:12px">' + l.map((x) =>
-        '<div class="rowitem"><span class="ic">' + Icon('bag', 16) + '</span><span class="tx"><b>' + UI.esc(x) + '</b></span></div>').join('') + '</div>' +
-        '<div class="btnrow" style="margin-top:14px"><button class="btn grow" data-copier>' + Icon('copy', 16) + 'Copier</button>' +
-        '<button class="btn grow" data-dl>' + Icon('download', 16) + 'Télécharger</button></div>' : '') +
-      '</div>', { onMount: (sh) => {
-        const c = sh.querySelector('[data-copier]'); if (c) c.onclick = () => UI.copy('Liste de courses\n' + l.map((x) => '- ' + x).join('\n'));
-        const d = sh.querySelector('[data-dl]'); if (d) d.onclick = () => dlExp('txt');
+    UI.openSheet('<div class="mbody mg-courses" style="padding-top:6px"><div data-courses-corps></div></div>', {
+      onMount: (sh) => {
+        const corps = sh.querySelector('[data-courses-corps]');
+        const dessiner = () => {
+          const l = lignesCourses();
+          const reste = l.filter((x) => !x.fait), faits = l.filter((x) => x.fait);
+          const ligne = (x) => '<button class="rowitem mg-course' + (x.fait ? ' fait' : '') + '" data-cle="' + UI.attr(x.cle) + '" role="checkbox" aria-checked="' + x.fait + '">' +
+            '<b class="dbox" aria-hidden="true">' + Icon('check', 13) + '</b>' +
+            '<span class="tx"><b>' + UI.esc(x.nom) + '</b>' + (ouDe(x.cle) ? '<small>' + UI.esc(ouDe(x.cle)) + '</small>' : '') + '</span></button>';
+          corps.innerHTML =
+            '<h2 style="font-size:22px">Liste de courses</h2>' +
+            '<p class="mdesc">' + (l.length ? 'Coche ce que tu as acheté : ça passe dans Ma cuisine et Mon bar.'
+              : 'Rien ne manque pour tes favoris. Ajoute un cœur sur une fiche, ou une ligne ci-dessous.') + '</p>' +
+            '<form class="search mg-ajout" data-ajout style="margin-top:12px">' + Icon('plus', 17) +
+              '<input type="text" data-libre placeholder="Ajouter une ligne…" autocomplete="off" aria-label="Ajouter une ligne" enterkeyhint="done"></form>' +
+            (reste.length ? '<div class="list" style="margin-top:12px">' + reste.map(ligne).join('') + '</div>' : '') +
+            (faits.length ? '<div class="sechead" style="margin-top:16px"><h2 style="font-size:15px">Dans le panier</h2>' +
+                '<button class="lientout" data-effacer>Tout effacer ce qui est coché</button></div>' +
+              '<div class="list">' + faits.map(ligne).join('') + '</div>' : '') +
+            (reste.length ? '<div class="btnrow" style="margin-top:14px"><button class="btn grow" data-copier>' + Icon('copy', 16) + 'Copier</button>' +
+              '<button class="btn grow" data-dl>' + Icon('download', 16) + 'Télécharger</button></div>' : '');
+          corps.querySelectorAll('[data-cle]').forEach((b) => b.onclick = () => {
+            const x = lignesCourses().find((y) => y.cle === b.dataset.cle);
+            if (x) cocherCourse(x, sh, dessiner);
+          });
+          const f = corps.querySelector('[data-ajout]');
+          f.onsubmit = (e) => {
+            e.preventDefault();
+            const v = f.querySelector('[data-libre]').value.trim();
+            if (!v) return;
+            majEtat('libre:' + UI.uid(), { nom: v, fait: false, at: Date.now() });
+            UI.haptic('light'); dessiner();
+            const i = corps.querySelector('[data-libre]'); if (i) i.focus();
+          };
+          const ef = corps.querySelector('[data-effacer]');
+          if (ef) ef.onclick = () => {
+            saveCourses(etatCourses().filter((x) => {
+              const st = cleStock(x.cle);
+              return !(x.fait || (st && S.stock[st.t].has(st.k)));
+            }));
+            UI.haptic('light'); dessiner();
+          };
+          const c = corps.querySelector('[data-copier]');
+          if (c) c.onclick = () => UI.copy('Liste de courses\n' + reste.map((x) => '- ' + texteLigne(x)).join('\n'));
+          const d = corps.querySelector('[data-dl]');
+          if (d) d.onclick = () => dlExp('txt');
+        };
+        dessiner();
       } });
   }
 
@@ -1371,14 +1533,7 @@
      onglet et clé, et on précise l'onglet dans la liste. */
   const OU = { sb: 'Café', ck: 'Bar', mm: 'Recettes' };
   function shopping() {
-    const need = new Map();
-    S.fav.forEach((k) => {
-      const p = k.split(':'), t = p[0], id = p[1];
-      if (!S.stock[t]) return;
-      const d = ALL(t).find((x) => x.id === id);
-      if (d) missing(d, t).forEach((m) => need.set(t + ':' + m, (STOCKNAME[t][m] || m) + ' (' + OU[t] + ')'));
-    });
-    return Array.from(need.values());
+    return lignesCourses().filter((x) => !x.fait).map(texteLigne);
   }
   function exportObj() {
     const f = favNames();
@@ -1406,6 +1561,450 @@
   function openDrawer() { renderDrawer(); UI.$('#drawer').classList.add('on'); UI.$('#dov').classList.add('on'); }
   function closeDrawer() { UI.$('#drawer').classList.remove('on'); UI.$('#dov').classList.remove('on'); }
 
+  /* ============================================================
+     Les verres d'alcool d'un cocktail (C1)
+
+     Un verre standard, c'est 10 g d'alcool pur. On part des doses
+     de la fiche : chaque alcool porte son degré (un rhum à 40 %,
+     un vermouth à 16 %), la densité de l'alcool fait le reste
+     (0,8 g par ml). Faute de doses lisibles, le degré de la fiche
+     sur le volume du verre.
+     ============================================================ */
+  const DEGRE = [
+    [/overproof/, 60], [/absinthe|chartreuse/, 55],
+    [/^(liqueur|triple|creme-c|creme-m|chambord|amaretto|maraschino|sureau|blue|brandy-mure|cointreau|curacao|kahlua|baileys)/, 25],
+    [/^(gin|vodka|rhum|tequila|mezcal|whisky|bourbon|rye|cognac|cachaca|pisco|calvados|armagnac|brandy)/, 40],
+    [/^campari/, 25], [/^amaro/, 30], [/^aperol/, 11], [/^lillet/, 17], [/^vermouth/, 16], [/^porto/, 19],
+    [/^(vin|prosecco|champagne|cremant)/, 12], [/^(biere|cidre)/, 5]
+  ];
+  const DEGRE_NOM = [
+    [/rhum|gin|vodka|tequila|mezcal|whisky|bourbon|cognac|cachaca|pisco|brandy|calvados|armagnac/, 40],
+    [/liqueur|triple sec|cointreau|baileys|amaretto|kahlua|curacao|creme de/, 25],
+    [/vermouth|lillet|porto/, 16], [/campari|amaro/, 25], [/aperol/, 11],
+    [/champagne|prosecco|cremant|vin /, 12], [/biere|cidre/, 5]
+  ];
+  function verresCocktail(d) {
+    if (!d) return 0;
+    let pur = 0, lu = false, vol = 0;
+    (d.ing || []).forEach((i) => {
+      if (i.opt) return;
+      const cl = enCl(i.q, i.k, i.n);
+      if (cl == null) return;
+      vol += cl;
+      const k = String(i.k || ''), nom = Vis.norm(i.n || '') + ' ';
+      let deg = null;
+      const r = k ? DEGRE.find((x) => x[0].test(k)) : null;
+      if (r) deg = r[1];
+      else { const rn = DEGRE_NOM.find((x) => x[0].test(nom)); if (rn) deg = rn[1]; }
+      if (deg == null) return;
+      pur += cl * 10 * deg / 100; lu = true;
+    });
+    if (!lu) {
+      const abv = nombre(d.abv);
+      if (!(abv > 0) || !(vol > 0)) return 0;
+      pur = vol * 10 * abv / 100;
+    }
+    return Math.round(pur * 0.8 / 10 * 10) / 10;
+  }
+  function verresDe(id) {
+    const d = ALL('ck').find((x) => x.id === id);
+    return d ? verresCocktail(d) : 0;
+  }
+
+  /* ============================================================
+     La météo du moment (C6)
+
+     Lue dans le cache que Sortir et la tenue entretiennent déjà :
+     aucun appel réseau de plus. Trop vieille (3 h), on l'ignore.
+     ============================================================ */
+  function meteo() {
+    if (!global.Ctx || typeof Ctx.place !== 'function') return null;
+    try {
+      const p = Ctx.place();
+      const c = Store.get('wx:' + Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2), null);
+      if (!c || !c.data || Date.now() - (c.at || 0) > 3 * 3600e3) return null;
+      return c.data;
+    } catch (e) { return null; }
+  }
+  /* « chaud » quand il fait froid ou qu'il pleut, « glace » quand il
+     fait chaud, sinon rien. */
+  function tempVoulue() {
+    const w = meteo();
+    if (!w) return null;
+    const t = w.feels != null ? w.feels : w.temp;
+    if (t != null && t < 8) return 'chaud';
+    if (w.rain) return 'chaud';
+    if (t != null && t > 24) return 'glace';
+    return null;
+  }
+
+  /* ============================================================
+     Ce soir, sans café (C3)
+
+     Après 16 h, ou dès 300 mg de caféine notés aujourd'hui, une
+     ligne de verre en tête du Café : touchée, les listes ne gardent
+     que les boissons sans caféine ou déca. Touchée encore, tout
+     revient.
+     ============================================================ */
+  function cafeineDuJour() {
+    if (!global.Food || typeof Food.entries !== 'function') return 0;
+    try { return Food.entries(UI.day.today()).reduce((a, m) => a + (Food.cafeineDe ? Food.cafeineDe(m) : 0), 0); }
+    catch (e) { return 0; }
+  }
+  function ligneSansCafe() {
+    if (S.tab !== 'sb' || (S.q && !S.sansCafe)) return '';
+    const caf = cafeineDuJour();
+    const tard = new Date().getHours() >= 16;
+    if (!S.sansCafe && caf < 300 && !tard) return '';
+    const n = ALL('sb').filter(sansCafeine).length;
+    if (!n) return '';
+    const sous = S.sansCafe ? 'Touche pour revoir toute la carte'
+      : caf >= 300 ? UI.fmt.n(caf) + ' mg de caféine déjà aujourd\'hui' : 'Un déca ménage ta nuit';
+    return '<div class="section" style="padding-top:12px"><button class="panel mg-ligne' + (S.sansCafe ? ' on' : '') + '" data-sanscafe aria-pressed="' + S.sansCafe + '">' +
+      '<span class="auj-ic">' + Icon(S.sansCafe ? 'check' : 'moon', 18) + '</span>' +
+      '<span class="tx"><b>' + (S.sansCafe ? 'Sans café · ' : 'Ce soir, sans café : ') + n + ' boisson' + (n > 1 ? 's' : '') + '</b><small>' + UI.esc(sous) + '</small></span>' +
+      (S.sansCafe ? '<span class="auj-chev">' + Icon('close', 15) + '</span>' : '<span class="auj-chev">' + Icon('next', 16) + '</span>') +
+    '</button></div>';
+  }
+  function bindSansCafe(app) {
+    app.querySelectorAll('[data-sanscafe]').forEach((b) => b.onclick = () => {
+      S.sansCafe = !S.sansCafe; S.pileTout = false;
+      S.step = Math.min(S.step, WIZ.sb.length);
+      UI.haptic('select'); render();
+    });
+  }
+
+  /* ============================================================
+     Ce soir, dans tes kcal (C5)
+
+     Après 16 h, s'il reste au moins 300 kcal sur l'objectif du jour
+     (séance comprise), trois recettes qui tiennent dans ce reste,
+     à la part. Une rangée de pastilles, rien de plus.
+     ============================================================ */
+  function resteDuJour() {
+    if (!global.Food || typeof Food.totals !== 'function') return null;
+    try {
+      const auj = UI.day.today();
+      const obj = Food.objectifJour ? Food.objectifJour(auj).kcal : Food.goals().kcal;
+      return Math.round(obj - Food.totals(Food.entries(auj)).kcal);
+    } catch (e) { return null; }
+  }
+  function rangeeCeSoir() {
+    if (new Date().getHours() < 16) return '';
+    const reste = resteDuJour();
+    if (reste == null || reste < 300) return '';
+    const cible = Math.min(reste * 0.8, 850);
+    const l = ALL('mm').filter((d) => d.moment === 'plat' || !d.moment)
+      .map((d) => ({ d: d, k: kcalRecette(d).kcal }))
+      .filter((x) => x.k != null && x.k > 120 && x.k <= reste)
+      .sort((a, b) => (S.fav.has(KEY(b.d)) - S.fav.has(KEY(a.d))) || (Math.abs(a.k - cible) - Math.abs(b.k - cible)))
+      .slice(0, 3);
+    if (!l.length) return '';
+    return '<div class="section habitude mg-cesoir" style="padding-top:12px"><small class="eyebrow">Ce soir, dans tes ' + UI.fmt.n(reste) + ' kcal</small>' +
+      '<div class="habchips">' + l.map((x) =>
+        '<button class="habchip" data-cesoir="' + UI.attr(x.d.id) + '">' + Icon('pot', 14) +
+          '<span>' + UI.esc(x.d.nom) + '</span><i class="tabnum">env. ' + UI.fmt.n(x.k) + ' kcal</i></button>').join('') + '</div></div>';
+  }
+
+  /* ============================================================
+     Le mode cuisine (N3)
+
+     Plein écran, une étape à la fois, en grand. Les minuteurs lus
+     dans le texte (« 10 min ») se lancent d'un toucher, les
+     ingrédients de l'étape sont rappelés dessous, et l'écran reste
+     allumé quand le navigateur le permet. À la fin, « J'ai mangé
+     ça ». Pas de voix.
+     ============================================================ */
+  let cuisine = null;
+  function minuteursDe(txt) {
+    const out = [];
+    const re = /(\d+(?:[.,]\d+)?)(?:\s*(?:à|-)\s*(\d+(?:[.,]\d+)?))?\s*(h|heures?|min(?:utes?)?|mn|s(?:ec(?:ondes?)?)?)\b/gi;
+    let m;
+    while ((m = re.exec(String(txt || ''))) && out.length < 3) {
+      const a = parseFloat(m[1].replace(',', '.')), b = m[2] ? parseFloat(m[2].replace(',', '.')) : a;
+      const u = m[3].toLowerCase();
+      const sec = Math.round(Math.max(a, b) * (/^h/.test(u) ? 3600 : /^s/.test(u) ? 1 : 60));
+      if (sec >= 20 && sec <= 6 * 3600 && !out.some((x) => x.sec === sec)) out.push({ sec: sec, txt: m[0].trim() });
+    }
+    return out;
+  }
+  const mmss = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0'); };
+  function ingredientsEtape(d, txt) {
+    const t = ' ' + Vis.norm(txt) + ' ';
+    return (d.ing || []).filter((i) => {
+      const p = String(i.n || '').split('·');
+      const mots = Vis.norm(p[p.length - 1]).split(' ').filter((w) => w.length > 3);
+      return mots.length && mots.some((w) => t.indexOf(' ' + w) >= 0 || t.indexOf(' ' + w.replace(/s$/, '')) >= 0);
+    }).slice(0, 5);
+  }
+  function modeCuisine(d) {
+    if (!d || !(d.steps || []).length) return;
+    fermerCuisine();
+    const el = document.createElement('div');
+    el.className = 'mg-cuisine';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', 'Mode cuisine : ' + d.nom);
+    document.body.appendChild(el);
+    cuisine = { d: d, el: el, i: 0, fin: false, minuteurs: [], tic: null, verrou: null };
+    const verrouiller = async () => {
+      try {
+        if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function' && document.visibilityState === 'visible') {
+          cuisine.verrou = await navigator.wakeLock.request('screen');
+        }
+      } catch (e) { /* écran géré par le système */ }
+    };
+    cuisine.visible = () => { if (cuisine && document.visibilityState === 'visible') verrouiller(); };
+    document.addEventListener('visibilitychange', cuisine.visible);
+    cuisine.cle = (e) => {
+      if (!cuisine) return;
+      if (e.key === 'Escape') fermerCuisine();
+      else if (e.key === 'ArrowRight') allerEtape(1);
+      else if (e.key === 'ArrowLeft') allerEtape(-1);
+    };
+    document.addEventListener('keydown', cuisine.cle);
+    cuisine.route = () => fermerCuisine();
+    addEventListener('hashchange', cuisine.route);
+    verrouiller();
+    cuisine.tic = setInterval(majMinuteurs, 500);
+    dessinerCuisine();
+    requestAnimationFrame(() => el.classList.add('on'));
+    UI.haptic('sheetOpen');
+  }
+  function allerEtape(n) {
+    if (!cuisine) return;
+    const max = cuisine.d.steps.length;
+    if (cuisine.fin) { if (n < 0) { cuisine.fin = false; cuisine.i = max - 1; dessinerCuisine(); } return; }
+    const j = cuisine.i + n;
+    if (j < 0) return;
+    if (j >= max) { cuisine.fin = true; dessinerCuisine(); UI.haptic('success'); return; }
+    cuisine.i = j; UI.haptic('select'); dessinerCuisine();
+  }
+  function dessinerCuisine() {
+    const c = cuisine;
+    if (!c) return;
+    const d = c.d, max = d.steps.length;
+    const tete = '<div class="mgc-tete"><span class="tx"><small>' + (c.fin ? 'Terminé' : 'Étape ' + (c.i + 1) + ' sur ' + max) + '</small>' +
+        '<b>' + UI.esc(d.nom) + '</b></span>' +
+        '<button class="tbtn" data-mgc-fermer aria-label="Fermer le mode cuisine">' + Icon('close', 18) + '</button></div>' +
+      '<div class="mgc-prog" aria-hidden="true">' + d.steps.map((x, i) => '<i class="' + (c.fin || i <= c.i ? 'on' : '') + '"></i>').join('') + '</div>';
+    let corps;
+    if (c.fin) {
+      const e = pourJournal('mm', d.id, { parts: 1 });
+      corps = '<div class="mgc-corps fin">' + Anime.art('marmite', 96) +
+        '<p class="mgc-etape">Bon appétit.</p>' +
+        '<button class="btn primary block lg" data-mgc-mange>' + Icon('plus', 18) + '<span class="mgc-mtx"><b>J\'ai mangé ça</b>' +
+          (e && e.kcal != null ? '<small>env. ' + UI.fmt.n(e.kcal) + ' kcal la part</small>' : '') + '</span></button></div>';
+    } else {
+      const txt = d.steps[c.i];
+      const ings = ingredientsEtape(d, txt);
+      const mins = minuteursDe(txt);
+      corps = '<div class="mgc-corps"><p class="mgc-etape">' + UI.esc(txt) + '</p>' +
+        (mins.length ? '<div class="mgc-minuteurs">' + mins.map((m) =>
+          '<button class="habchip" data-mgc-min="' + m.sec + '" data-mgc-lib="' + UI.attr(m.txt) + '">' + Icon('timer', 15) +
+            '<span data-mgc-cpt="' + m.sec + '">Minuteur ' + UI.esc(m.txt) + '</span></button>').join('') + '</div>' : '') +
+        (ings.length ? '<div class="mgc-ings"><small class="eyebrow">Pour cette étape</small>' + ings.map((i) =>
+          '<span><b>' + UI.esc(String(i.n).split('·').pop().trim()) + '</b>' + (i.q ? ' ' + UI.esc(i.q) : '') + '</span>').join('') + '</div>' : '') +
+      '</div>';
+    }
+    c.el.innerHTML = '<div class="mgc-boite">' + tete + corps +
+      '<div class="mgc-pied">' +
+        '<button class="btn lg" data-mgc-pas="-1"' + (!c.fin && c.i === 0 ? ' disabled' : '') + '>' + Icon('back', 18) + 'Précédent</button>' +
+        (c.fin ? '<button class="btn lg" data-mgc-fermer>Fermer</button>'
+          : '<button class="btn primary lg" data-mgc-pas="1">' + (c.i === max - 1 ? 'Terminer' : 'Suivant') + Icon('next', 18) + '</button>') +
+      '</div></div>';
+    c.el.querySelectorAll('[data-mgc-fermer]').forEach((b) => b.onclick = fermerCuisine);
+    c.el.querySelectorAll('[data-mgc-pas]').forEach((b) => b.onclick = () => allerEtape(+b.dataset.mgcPas));
+    c.el.querySelectorAll('[data-mgc-min]').forEach((b) => b.onclick = () => lancerMinuteur(+b.dataset.mgcMin, b.dataset.mgcLib));
+    const m = c.el.querySelector('[data-mgc-mange]');
+    if (m) m.onclick = () => {
+      const e = pourJournal('mm', d.id, { parts: 1 });
+      if (e && global.Food) Food.quickAdd(e);
+      fermerCuisine();
+    };
+    majMinuteurs();
+  }
+  function lancerMinuteur(sec, lib) {
+    if (!cuisine) return;
+    const deja = cuisine.minuteurs.find((x) => x.sec === sec && x.etape === cuisine.i && !x.sonne);
+    if (deja) { cuisine.minuteurs.splice(cuisine.minuteurs.indexOf(deja), 1); UI.haptic('tick'); majMinuteurs(); return; }
+    cuisine.minuteurs.push({ sec: sec, lib: lib, etape: cuisine.i, fin: Date.now() + sec * 1000, sonne: false });
+    UI.haptic('select');
+    majMinuteurs();
+  }
+  function majMinuteurs() {
+    const c = cuisine;
+    if (!c) return;
+    const now = Date.now();
+    c.minuteurs.forEach((m) => {
+      if (!m.sonne && now >= m.fin) {
+        m.sonne = true;
+        if (global.Feedback) Feedback.fire('alert');
+        else if ('vibrate' in navigator) { try { navigator.vibrate([14, 60, 14]); } catch (e) {} }
+        UI.toast('Minuteur terminé : ' + m.lib + ' (étape ' + (m.etape + 1) + ')', 5000);
+      }
+    });
+    c.minuteurs = c.minuteurs.filter((m) => !m.sonne || now - m.fin < 8000);
+    if (!c.el) return;
+    c.el.querySelectorAll('[data-mgc-cpt]').forEach((s) => {
+      const sec = +s.dataset.mgcCpt;
+      const m = c.minuteurs.find((x) => x.sec === sec && x.etape === c.i);
+      const b = s.closest('[data-mgc-min]');
+      if (b) b.classList.toggle('on', !!m);
+      s.textContent = !m ? 'Minuteur ' + (b ? b.dataset.mgcLib : '') : m.sonne ? 'Terminé' : mmss((m.fin - now) / 1000);
+    });
+  }
+  function fermerCuisine() {
+    const c = cuisine;
+    if (!c) return;
+    cuisine = null;
+    clearInterval(c.tic);
+    document.removeEventListener('keydown', c.cle);
+    document.removeEventListener('visibilitychange', c.visible);
+    removeEventListener('hashchange', c.route);
+    try { if (c.verrou && c.verrou.release) c.verrou.release(); } catch (e) {}
+    if (c.el) { c.el.classList.remove('on'); setTimeout(() => c.el.remove(), 240); }
+  }
+
+  /* ============================================================
+     Recevoir (N12)
+
+     Le nombre d'invités, puis trois cocktails variés (alcools
+     différents), dont un sans alcool : la version sans alcool d'un
+     cocktail frais, puisque la carte n'en a pas. Ce qui se fait avec
+     ton bar d'abord. Les quantités sont totales, un verre de chaque
+     par personne ; ce qui manque part dans la liste de courses.
+     ============================================================ */
+  let recevoirGraine = 0;
+  function composerSoiree(graine) {
+    const all = ALL('ck');
+    const alea = (d) => { let h = graine * 31; for (const ch of d.id) h = (h * 33 + ch.charCodeAt(0)) % 9973; return h / 9973; };
+    const rang = (d) => missing(d, 'ck').length * 2 - (S.fav.has('ck:' + d.id) ? 1.5 : 0) + alea(d) * 1.4;
+    const tri = all.filter((d) => verresCocktail(d) > 0 && missing(d, 'ck').length <= 2).sort((a, b) => rang(a) - rang(b));
+    const pris = [];
+    tri.forEach((d) => { if (pris.length < 2 && !pris.some((p) => p.alcool === d.alcool && d.alcool !== 'autre')) pris.push(d); });
+    /* Le sans alcool : un cocktail frais ou fruité, sans ses alcools. */
+    const virgin = all.filter((d) => pris.indexOf(d) < 0 && [].concat(d.humeur).some((h) => h === 'frais' || h === 'tropical'))
+      .map((d) => ({ d: d, ing: (d.ing || []).filter((i) => !i.opt && !estAlcool(i)) }))
+      .filter((x) => x.ing.length >= 2 && x.ing.some((i) => /jus|soda|tonic|gazeuse|ginger|limonade|puree|cola|fruit|coco|mangue|fraise/.test(String(i.k || '') + ' ' + Vis.norm(i.n))))
+      .sort((a, b) => rang(a.d) - rang(b.d))[0];
+    const out = pris.map((d) => ({ d: d, nom: d.nom, ing: (d.ing || []).filter((i) => !i.opt), sans: false }));
+    if (virgin) out.push({ d: virgin.d, nom: virgin.d.nom + ' sans alcool', ing: virgin.ing, sans: true });
+    else if (tri.length > 2) { const t = tri.find((d) => pris.indexOf(d) < 0); if (t) out.push({ d: t, nom: t.nom, ing: (t.ing || []).filter((i) => !i.opt), sans: false }); }
+    return out;
+  }
+  function estAlcool(i) {
+    const k = String(i.k || ''), nom = Vis.norm(i.n || '') + ' ';
+    return !!((k && DEGRE.some((x) => x[0].test(k))) || (!k && DEGRE_NOM.some((x) => x[0].test(nom))));
+  }
+  function quantitesSoiree(choix, n) {
+    const par = new Map();
+    choix.forEach((c) => c.ing.forEach((i) => {
+      const cle = i.k || Vis.norm(i.n);
+      const x = par.get(cle) || { nom: i.k && STOCKNAME.ck[i.k] ? STOCKNAME.ck[i.k] : i.n, k: i.k, cl: 0, nb: 0, texte: '', alcool: estAlcool(i), unite: '' };
+      const cl = enCl(i.q, i.k, i.n);
+      if (cl != null) x.cl += cl * n;
+      else {
+        const v = nombre(i.q);
+        if (v != null) {
+          x.nb += v * n;
+          /* « 8 à 10 » feuilles de menthe : l'unité est dans le nom. */
+          const u = Vis.norm(String(i.q).replace(/[\d.,]+|\ba\b|à|-/g, ' ')).trim();
+          x.unite = u || (/menthe|basilic|coriandre|feuille/.test(Vis.norm(i.n)) ? 'feuilles' : '');
+        } else x.texte = i.q || '';
+      }
+      par.set(cle, x);
+    }));
+    /* Une bouteille d'alcool fait 70 cl ; le reste se dit en cl, ou en
+       litres au-delà d'un litre. */
+    const volume = (x) => x.alcool && x.cl >= 70
+      ? UI.fmt.n(Math.round(x.cl)) + ' cl, environ ' + Math.ceil(x.cl / 70) + ' bouteille' + (Math.ceil(x.cl / 70) > 1 ? 's' : '')
+      : x.cl >= 100 ? UI.fmt.n(Math.round(x.cl / 10) / 10, 1) + ' l' : UI.fmt.n(Math.round(x.cl * 10) / 10, 1) + ' cl';
+    return Array.from(par.values()).map((x) => ({
+      nom: x.nom, k: x.k,
+      q: x.cl ? volume(x) : x.nb ? UI.fmt.n(Math.round(x.nb)) + (x.unite ? ' ' + x.unite : '') : x.texte
+    }));
+  }
+  function recevoir() {
+    let invites = Number(Store.get('dernier.invites', 6)) || 6;
+    UI.openSheet('<div class="mbody mg-recevoir" style="padding-top:6px"><h2 style="font-size:22px">Recevoir</h2>' +
+      '<p class="mdesc">Trois cocktails variés, dont un sans alcool, et les quantités pour tout le monde.</p>' +
+      Molette.html({ id: 'invites', label: 'Invités', unite: 'personnes', min: 2, max: 20, pas: 1, decimales: 0, valeur: invites }) +
+      '<div data-soiree></div></div>', {
+      onMount: (sh) => {
+        const out = sh.querySelector('[data-soiree]');
+        const dessiner = () => {
+          const choix = composerSoiree(recevoirGraine);
+          if (!choix.length) { out.innerHTML = UI.empty('glass', 'Pas assez de cocktails', 'Coche ce que tu as dans Mon bar, puis reviens.'); return; }
+          const manque = new Set();
+          choix.forEach((c) => c.ing.forEach((i) => { if (i.k && STOCKNAME.ck[i.k] && !S.stock.ck.has(i.k)) manque.add(i.k); }));
+          const qte = quantitesSoiree(choix, invites);
+          out.innerHTML =
+            '<div class="list" style="margin-top:14px">' + choix.map((c) => {
+              const img = IMG['ck-' + c.d.id];
+              const ms = c.ing.filter((i) => i.k && STOCKNAME.ck[i.k] && !S.stock.ck.has(i.k)).length;
+              return '<button class="rowitem" data-voir="' + UI.attr(c.d.id) + '">' +
+                (img ? '<span class="thumb"><img loading="lazy" src="' + UI.attr(img) + '" alt=""></span>' : '<span class="ic">' + Icon('glass', 17) + '</span>') +
+                '<span class="tx"><b>' + UI.esc(c.nom) + '</b><small>' + UI.esc(c.sans ? 'Sans alcool' : (c.d.abv || '')) +
+                  (ms ? ' · il manque ' + ms : ' · faisable') + '</small></span>' +
+                '<span class="rt">' + Icon('next', 15) + '</span></button>';
+            }).join('') + '</div>' +
+            '<div class="sechead" style="margin-top:16px"><h2 style="font-size:15px">Pour ' + invites + ' personnes</h2><span>un verre de chaque</span></div>' +
+            '<div class="list mg-qte">' + qte.map((x) =>
+              '<div class="rowitem"><span class="tx"><b>' + UI.esc(x.nom) + '</b></span><span class="rt tabnum">' + UI.esc(x.q) + '</span></div>').join('') + '</div>' +
+            '<div class="btnrow" style="margin-top:14px">' +
+              '<button class="btn grow" data-autre>' + Icon('refresh', 16) + 'Autres idées</button>' +
+              (manque.size ? '<button class="btn primary grow" data-manque>' + Icon('bag', 16) + 'Ajouter ' + manque.size + ' à la liste</button>' : '') +
+            '</div>' +
+            '<p class="aide">L\'abus d\'alcool est dangereux pour la santé.</p>';
+          out.querySelectorAll('[data-voir]').forEach((b) => b.onclick = () => { if (S.tab !== 'ck') show('ck'); openIt(b.dataset.voir); });
+          out.querySelector('[data-autre]').onclick = () => { recevoirGraine++; UI.haptic('select'); dessiner(); };
+          const mq = out.querySelector('[data-manque]');
+          if (mq) mq.onclick = () => {
+            const n = ajouterCourses('ck', Array.from(manque));
+            UI.haptic('success');
+            UI.toast(n ? n + ' ligne' + (n > 1 ? 's' : '') + ' dans la liste de courses' : 'Déjà dans la liste', 4000, { label: 'Voir', fn: () => ouvrirCourses() });
+          };
+        };
+        Molette.activer(sh, () => {
+          const v = Molette.valeur(sh, 'invites');
+          if (v && v !== invites) { invites = v; Store.set('dernier.invites', v); dessiner(); }
+        });
+        dessiner();
+      } });
+  }
+
+  /* ============================================================
+     Pour les autres modules (C17, N6)
+     ============================================================ */
+  /* Ce qui se fait avec le stock coché, favoris d'abord. */
+  function faisables(tab, n) {
+    const t = STOCKDEF[tab] ? tab : 'ck';
+    try {
+      const l = ALL(t).filter((d) => doable(d, t));
+      const f = l.filter((d) => S.fav.has(t + ':' + d.id));
+      return f.concat(l.filter((d) => f.indexOf(d) < 0)).slice(0, n || 3).map((d) => {
+        const e = pourJournal(t, d.id, { parts: 1 }) || {};
+        return { id: d.id, nom: d.nom, kcal: e.kcal != null ? e.kcal : null };
+      });
+    } catch (e) { return []; }
+  }
+  /* Les favoris du Café, du Bar et des Recettes, pour « Mes favoris ». */
+  const TYPE_FAV = { sb: ['boisson', 'coffee', 'Café', 'cafe'], ck: ['cocktail', 'glass', 'Bar', 'bar'], mm: ['recette', 'pot', 'Recettes', 'recettes'] };
+  function favoris() {
+    return Array.from(S.fav).map((k) => {
+      const p = k.split(':'), t = p[0], id = p[1];
+      const d = TYPE_FAV[t] ? ALL(t).find((x) => x.id === id) : null;
+      if (!d) return null;
+      return { type: TYPE_FAV[t][0], id: id, nom: d.nom, sous: TYPE_FAV[t][2], icon: TYPE_FAV[t][1],
+        ouvrir: () => {
+          if (global.App && App.go) App.go('#/manger/' + TYPE_FAV[t][3]);
+          setTimeout(() => ouvrir(id, t), 260);
+        } };
+    }).filter(Boolean);
+  }
+
   /* ---------- Cycle de vie ---------- */
   function init() {
     loadState();
@@ -1431,7 +2030,7 @@
   }
 
   function show(tab) {
-    S.tab = tab; S.q = ''; S.step = 0; S.all = false; S.pileTout = false;
+    S.tab = tab; S.q = ''; S.step = 0; S.all = false; S.pileTout = false; S.sansCafe = false;
     nommerStock();
     const q = UI.$('#codexQ'); if (q) q.value = '';
     renderHero(); render();
@@ -1477,5 +2076,6 @@
     return f ? { id: f.id, size: S.size || 'g', nom: f.nom } : null;
   }
 
-  global.Codex = { init, show, ouvrir, favorites, cafeHabituel, openDrawer, createFlow, creations, state: S, donnees, pourJournal, courses: ouvrirCourses };
+  global.Codex = { init, show, ouvrir, favorites, cafeHabituel, openDrawer, createFlow, creations, state: S, donnees, pourJournal, courses: ouvrirCourses,
+    faisables, favoris, verresDe, cuisiner: (id) => { const d = ALL('mm').find((x) => x.id === id); if (d) modeCuisine(d); } };
 })(window);

@@ -67,8 +67,44 @@
     UI.toast(m.nom + ' ajouté une deuxième fois');
   }
 
+  /* L'objectif de base, tel qu'enregistré dans Moi > Objectifs. Il ne
+     porte jamais le bonus d'une séance : Moi > Objectifs enregistre
+     `Object.assign(Food.goals(), …)`, un bonus ici y resterait collé. */
   const goals = () => Object.assign({}, SEED.NUTRI_DEFAULTS, Store.get('nutriGoals', {}));
+  /* Sans jour, `entries()` rend le jour AFFICHÉ dans Alimentation
+     (`viewDay`), pas aujourd'hui : c'est réservé à ce module. Les
+     autres (Délices, Aujourd'hui, le brief) passent toujours
+     `UI.day.today()`, sinon un balayage vers hier faussait leurs
+     calculs. */
   const entries = (d) => Store.all('meals').filter((m) => m.day === (d || viewDay));
+
+  /* ============================================================
+     L'objectif du jour
+
+     Une séance notée ce jour-là s'ajoute à l'objectif : ses kcal à
+     l'énergie, et 500 ml d'eau par heure d'effort. L'interrupteur
+     « Ajuster selon mon sport » (nutriGoals.sport, activé par
+     défaut) le coupe. Calculé à la lecture, jamais enregistré.
+     ============================================================ */
+  function objectifJour(day) {
+    const d = day || UI.day.today();
+    const g = goals();
+    const out = { kcal: Number(g.kcal) || 0, water: Number(g.water) || 0, prot: Number(g.prot) || 0, bonus: null };
+    if (g.sport === false || !global.Sport || typeof Sport.duJour !== 'function') return out;
+    let j = null;
+    try { j = Sport.duJour(d); } catch (e) { j = null; }
+    if (!j || !j.seances) return out;
+    const kcal = Math.max(0, Math.round(Number(j.kcal) || 0));
+    const minutes = Math.max(0, Math.round(Number(j.minutes) || 0));
+    const water = Math.round(minutes / 60 * 500 / 50) * 50;
+    if (!kcal && !water) return out;
+    out.kcal += kcal; out.water += water;
+    out.bonus = { kcal: kcal, water: water,
+      raison: (j.seances > 1 ? j.seances + ' séances' : 'séance') + (minutes ? ' de ' + UI.fmt.dur(minutes).trim() : '') };
+    return out;
+  }
+  /* Les objectifs de base, avec l'énergie et l'eau du jour. */
+  const goalsDu = (d) => { const o = objectifJour(d); return Object.assign(goals(), { kcal: o.kcal, water: o.water, bonus: o.bonus }); };
 
   function totals(list) {
     const t = { kcal: 0, prot: 0, carb: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 };
@@ -124,7 +160,7 @@
     /* Un ajout lancé depuis une autre page (Aujourd'hui, Santé) ne
        redessine pas une vue cachée et ne rebranche pas les gestes. */
     if (!root || !actif) return;
-    const g = goals(), list = entries(), t = totals(list);
+    const g = goalsDu(viewDay), list = entries(), t = totals(list);
     const isToday = viewDay === UI.day.today();
 
     /* L'ordre de la page suit ce qu'on vient regarder, pas l'ordre
@@ -185,6 +221,7 @@
         '<small class="eyebrow">' + (over ? 'Dépassement' : 'Il te reste') + '</small>' +
         '<b>' + UI.fmt.n(over ? Math.round(t.kcal - g.kcal) : left) + '</b>' +
         '<span>' + (over ? 'kcal au-dessus de l\'objectif' : 'kcal, dont ' + UI.fmt.n(protReste) + ' g de protéines') + '</span>' +
+        (g.bonus && g.bonus.kcal ? '<small class="mg-bonus">' + Icon('dumbbell', 13) + 'dont +' + UI.fmt.n(g.bonus.kcal) + ' kcal de séance</small>' : '') +
       '</div></div>';
   }
 
@@ -238,7 +275,12 @@
       const t = liste(sem.lignes.slice(0, 2).map((l) => l.titre.toLowerCase()));
       phrase = t.charAt(0).toUpperCase() + t.slice(1) + ' à surveiller cette semaine';
     } else { feu = 'vert'; phrase = 'Semaine équilibrée, rien à signaler'; }
+    /* Une journée en cours ne se juge pas : avant 18 h, on dit
+       seulement où on en est. La remarque vient le soir, ou pour un
+       jour passé. */
+    const enCours = viewDay === UI.day.today() && new Date().getHours() < 18;
     const jourTxt = !j.n ? 'Rien de noté ce jour'
+      : enCours ? 'En cours · ' + UI.fmt.n(j.kcal || 0) + ' kcal notées'
       : (j.remarques.length ? 'Ce jour : ' + j.remarques.join(', ')
         : 'Ce jour : protéines à ' + (j.pctProt || 0) + ' % de l\'objectif');
     return '<button class="panel nutri-bilan" data-act="bilanNutri">' +
@@ -273,7 +315,8 @@
     return '<div class="panel" style="margin-top:12px">' +
       '<div class="row-between" style="margin-bottom:8px">' +
         '<b style="display:flex;align-items:center;gap:7px">' + Icon('water', 17) + 'Eau</b>' +
-        '<span class="muted tabnum">' + UI.fmt.n(w) + ' / ' + UI.fmt.n(g.water) + ' ml</span></div>' +
+        '<span class="muted tabnum">' + UI.fmt.n(w) + ' / ' + UI.fmt.n(g.water) + ' ml' +
+          (g.bonus && g.bonus.water ? ' · dont ' + UI.fmt.n(g.bonus.water) + ' de séance' : '') + '</span></div>' +
       '<div class="bar-track"><div class="bar-fill" style="width:' + pct.toFixed(0) + '%;background:var(--info)"></div></div>' +
       '<div class="btnrow" style="margin-top:10px">' +
         '<button class="btn sm soft" data-water="250">+ 25 cl</button>' +
@@ -383,9 +426,14 @@
     if (!m) return;
     const copie = Object.assign({}, m);
     delete copie.id; delete copie._up; delete copie._at;
-    const n = addEntry(copie, guessSlot(), { day: UI.day.today(), toast: false });
+    const auj = UI.day.today();
+    const n = addEntry(copie, guessSlot(), { day: auj, toast: false });
     UI.haptic('success');
-    UI.toast(m.nom + ' ajouté', 5000, { label: 'Annuler', fn: () => { Store.del('meals', n.id); render(); } });
+    /* Annuler défait aussi l'analyse du jour, comme retirerRepas :
+       elle avait compté le repas annulé. */
+    UI.toast(m.nom + ' ajouté', 5000, { label: 'Annuler', fn: () => {
+      Store.del('meals', n.id); Store.set('analysis.' + auj, null); render();
+    } });
   }
 
   /* ============================================================
@@ -407,6 +455,45 @@
     const f = CAF_TAILLE[String(p[1] || 'grande').toLowerCase()] || 1;
     return Math.round(d.caf * f * (Number(m.qty) > 0 && m.unit !== 'g' && m.unit !== 'ml' ? Number(m.qty) : 1));
   }
+  /* L'heure d'un repas : celle où il a été noté quand c'était le jour
+     même, sinon l'heure typique de son moment (une ligne ajoutée le
+     lendemain ne dit rien de l'heure où on l'a bue). */
+  const HEURE_SLOT = { matin: 8, midi: 13, collation: 16, soir: 20 };
+  function heureDe(m) {
+    if (m._at && UI.day.key(m._at) === m.day) return new Date(m._at).getHours() + new Date(m._at).getMinutes() / 60;
+    return HEURE_SLOT[m.slot] != null ? HEURE_SLOT[m.slot] : 12;
+  }
+  /* Ce que le journal d'un jour dit pour Santé : l'eau, les boissons
+     à caféine (et celles d'après 14 h), les verres d'alcool (et ceux
+     d'après 18 h). Une seule source, lue par Santé et le bilan. */
+  /* Les verres d'alcool d'une ligne : enregistrés depuis la 14, et
+     retrouvés par la fiche du Bar pour une ligne plus ancienne. */
+  function verresDe(m) {
+    if (!m) return 0;
+    if (m.verres != null) return Number(m.verres) || 0;
+    if (m.codex && m.codex.tab === 'ck' && global.Codex && typeof Codex.verresDe === 'function') {
+      const v = Codex.verresDe(m.codex.id) || 0;
+      const q = Number(m.qty) > 0 && m.unit === 'verre' ? Number(m.qty) : 1;
+      return Math.round(v * q * 10) / 10;
+    }
+    return 0;
+  }
+  function journal(day, liste) {
+    const d = day || UI.day.today();
+    const l = Array.isArray(liste) ? liste : entries(d);
+    const cafs = l.filter((m) => cafeineDe(m) > 0);
+    const tard = cafs.filter((m) => heureDe(m) >= 14);
+    const verres = (x) => x.reduce((a, m) => a + verresDe(m), 0);
+    const soir = l.filter((m) => verresDe(m) > 0 && heureDe(m) >= 18);
+    const r1 = (v) => Math.round(v * 10) / 10;
+    return {
+      day: d, n: l.length, eau: Number(water(d)) || 0,
+      cafes: cafs.length, caf: cafs.reduce((a, m) => a + cafeineDe(m), 0),
+      cafesTard: tard.length, heureCafeTard: tard.length ? Math.max.apply(null, tard.map(heureDe)) : null,
+      verres: r1(verres(l)), verresSoir: r1(verres(soir))
+    };
+  }
+
   function cafeineBlock(list, isToday) {
     const avec = list.filter((m) => cafeineDe(m) > 0);
     if (!avec.length) return '';
@@ -500,7 +587,7 @@
 
   async function quoiManger() {
     if (!AI.available()) return needKey();
-    const g = goals(), t = totals(entries());
+    const g = goalsDu(viewDay), t = totals(entries());
     const reste = Math.round(g.kcal - t.kcal);
 
     const cible = root.querySelector('[data-act="reste"]');
@@ -606,7 +693,7 @@
         Anim.gouttes(b);
         /* L'objectif franchi merite son onde : c'est le seul
            moment de la journee ou l'eau devient une bonne nouvelle. */
-        const but = goals().water || 2500;
+        const but = objectifJour(viewDay).water || 2500;
         if (avant < but && apres >= but) setTimeout(() => Anim.halo(b, 'var(--info)'), 180);
       }
       render();
@@ -658,6 +745,7 @@
       fiber: r1(item.fiber), sugar: r1(item.sugar), sodium: Math.round(item.sodium || 0),
       src: item.src || 'manual'
     }, item.caf ? { caf: Math.round(item.caf) } : {},
+       Number(item.verres) > 0 ? { verres: Math.round(Number(item.verres) * 10) / 10 } : {},
        inconnu ? { aEstimer: true } : {},
        item.estime ? { estime: true } : {},
        item.photoUrl ? { photoUrl: item.photoUrl } : {}, item.image ? { image: item.image } : {},
@@ -1522,6 +1610,14 @@
     const boissons = (typeof DRINKS !== 'undefined' ? DRINKS : []).map((d) => ligne('sb', d, IMG[d.id]));
     const cocktails = (typeof COCKTAILS !== 'undefined' ? COCKTAILS : []).map((d) => ligne('ck', d, IMG['ck-' + d.id]));
     const plats = (typeof MAMIE !== 'undefined' ? MAMIE : []).map((d) => ligne('mm', d, IMG['mm-' + (d.img || 'crepes-bocuse')]));
+    /* Délices : la liste de l'utilisateur, à la portion. Les kcal
+       viennent de la table d'aliments quand elle connaît le plat,
+       sinon la ligne part « à estimer », jamais à 0. */
+    const delice = (f) => {
+      const t = depuisTable(f.nom, 1, 'portion');
+      return { tab: 'fr', id: f.id, nom: f.nom, kcal: t && t.kcal > 0 ? Math.round(t.kcal) : null, estime: true, img: f.photoUrl || null };
+    };
+    const delices = Store.all('foods').map(delice);
     const tous = { sb: boissons, ck: cocktails, mm: plats };
     const favRows = favs.map((f) => (tous[f.tab] || []).find((r) => r.id === f.id)).filter(Boolean);
 
@@ -1540,7 +1636,7 @@
     UI.openSheet(
       '<div class="mbody" style="padding-top:6px">' +
         '<h2 style="font-size:22px;margin-bottom:2px">Depuis Manger</h2>' +
-        '<p class="muted" style="font-size:13px">Café en taille Grande, cocktail au verre, recette à la part.</p>' +
+        '<p class="muted" style="font-size:13px">Café en taille Grande, cocktail au verre, recette à la part, délice à la portion.</p>' +
         '<label class="search" style="box-shadow:var(--sh-inset);margin-top:12px">' + Icon('search', 17) +
           '<input type="search" data-cq placeholder="Filtrer…" autocomplete="off" aria-label="Filtrer"></label>' +
         '<div data-cout>' +
@@ -1548,11 +1644,19 @@
           bloc('Café', boissons) +
           bloc('Bar', cocktails) +
           bloc('Recettes', plats) +
+          bloc('Délices', delices) +
         '</div>' +
       '</div>',
       { onMount: (sh) => {
           sh.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => {
             UI.closeSheet();
+            if (b.dataset.tab === 'fr') {
+              const f = Store.find('foods', b.dataset.id);
+              const t = f ? depuisTable(f.nom, 1, 'portion') : null;
+              addEntry(Object.assign({ nom: b.dataset.c, qty: 1, unit: 'portion', src: t && t.kcal > 0 ? 'table' : 'manual' },
+                t && t.kcal > 0 ? Object.assign({ estime: true }, t) : { kcal: null }), slot);
+              return;
+            }
             const e = entree(b.dataset.tab, b.dataset.id) || { nom: b.dataset.c, kcal: null, qty: 1, unit: 'portion' };
             addEntry(e, slot);
           });
@@ -1576,6 +1680,37 @@
       item.slot || guessSlot(), { day: UI.day.today(), toast: 'voir' });
   }
 
+  /* ============================================================
+     Un repas pris dehors
+
+     « On y va » au restaurant (Sortir > Idées) propose de le noter.
+     La feuille arrive remplie : le lieu et son type, le moment selon
+     l'heure, et un repère de calories par type de sortie, marqué
+     « env. ». Rien n'est écrit sans « Ajouter ».
+     ============================================================ */
+  const DEHORS = {
+    restaurant: ['Restaurant', 900], brunch: ['Brunch', 850], bar: ['Bar', 350],
+    cafe: ['Café', 250], glacier: ['Glacier', 300], apero: ['Apéro', 450]
+  };
+  function noterDehors(o) {
+    o = o || {};
+    const type = DEHORS[o.kind] || ['Sortie', 700];
+    const lieu = String(o.venue || o.nom || '').trim();
+    const nom = lieu && Vis.norm(lieu) !== Vis.norm(type[0]) ? lieu + ' · ' + type[0] : type[0];
+    const slot = o.slot && SLOTS.some((s) => s.id === o.slot) ? o.slot : guessSlot();
+    return UI.promptSheet('Noter le repas', [
+      { name: 'nom', label: 'Repas', value: nom },
+      { name: 'kcal', label: 'Calories', type: 'number', inputmode: 'numeric', value: type[1],
+        hint: 'Repère moyen pour ce type de sortie, à ajuster' },
+      { name: 'slot', label: 'Moment', type: 'select', value: slot, options: SLOTS.map((s) => ({ v: s.id, n: s.nom })) }
+    ], { submit: 'Ajouter au journal', teinte: ['#8A4B1E', '#C98A4A'] }).then((res) => {
+      if (!res || !res.nom) return null;
+      const kc = Number(res.kcal);
+      return addEntry({ nom: res.nom, qty: 1, unit: 'repas', kcal: kc > 0 ? kc : null, estime: kc > 0, src: 'dehors' },
+        res.slot, { day: UI.day.today(), toast: 'voir' });
+    });
+  }
+
   /* ---------- Analyse du jour ---------- */
   const ANALYSIS_SCHEMA = AI.T.obj({
     verdict: AI.T.str('Deux phrases maximum, direct, sans flatterie, avec le chiffre qui compte'),
@@ -1590,7 +1725,7 @@
     if (!AI.available()) return needKey();
     const list = entries();
     if (!list.length) { UI.toast('Rien à analyser pour ce jour'); return; }
-    const g = goals(), t = totals(list);
+    const g = goalsDu(viewDay), t = totals(list);
 
     const target = root.querySelector('[data-act="analyse"]');
     if (target) target.outerHTML = UI.thinking('Analyse de la journée…');
@@ -1773,7 +1908,7 @@
     return avant;
   }
 
-  global.Food = { mount, quickAdd, depuisTable, cafeineDe, totals, entries, goals, summary, Bridge, SLOTS, addEntry, analyse,
+  global.Food = { mount, quickAdd, depuisTable, cafeineDe, totals, entries, goals, objectifJour, noterDehors, journal, verresDe, summary, Bridge, SLOTS, addEntry, analyse,
     ajouter, eau, water: (d) => water(d || UI.day.today()), setWater: (v, d) => { setWater(v, d || UI.day.today()); render(); } };
   App.register('food', { mount: mount, unmount: unmount });
 })(window);

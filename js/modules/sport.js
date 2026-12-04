@@ -35,10 +35,22 @@
   }
 
   const seances = () => Store.all('seances');
-  const poids = () => {
-    const d = (global.Health && Health.lastDays) ? Health.lastDays(60).filter((x) => x.weight) : [];
-    return d.length ? d[d.length - 1].weight : Store.get('poidsCorps', 75);
-  };
+  /* Le poids vient de Santé, seule source (B10). Sans aucune pesée, la
+     première séance le demande une fois et l'écrit dans Santé ; d'ici
+     là, les calculs partent de 75 kg. */
+  function poidsConnu() {
+    const l = Store.all('healthDays').filter((x) => Number(x.weight) > 0).sort((a, b) => (a.day < b.day ? 1 : -1));
+    return l.length ? Number(l[0].weight) : null;
+  }
+  const poids = () => (brouillon && brouillon.poids) || poidsConnu() || 75;
+  function noterPoids(day, kg) {
+    const v = Math.round(Number(kg) * 10) / 10;
+    if (!(v >= 30 && v <= 300)) return;
+    const d = day || UI.day.today();
+    const deja = Store.all('healthDays').find((x) => x.day === d);
+    if (deja) Store.put('healthDays', deja.id, { weight: v });
+    else Store.add('healthDays', { day: d, weight: v });
+  }
 
   /* ============================================================
      La carte du corps
@@ -572,6 +584,7 @@
         '<button class="btn primary lg" data-act="muscu">' + Icon('dumbbell', 19) + 'Musculation</button>' +
         '<button class="btn lg" data-act="sport">' + Icon('activity', 19) + 'Un sport</button>' +
       '</div>' +
+      ligneRecup() +
       (j.seances ? jourBlock(j) : videDuJour()) +
       enteteBlock(s7) +
       chargeBlock() +
@@ -780,7 +793,83 @@
     apresEnregistrement = typeof apres === 'function' ? apres : null;
     const j = (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) ? day : leJour;
     brouillon = { type: 'muscu', nom: 'Musculation', day: j, minutes: 60, series: [] };
+    if (poidsConnu() == null) { brouillon.demandePoids = true; brouillon.poids = 75; }
     ecranSeance();
+  }
+
+  /* ============================================================
+     Le minuteur de repos (N8)
+
+     Un toucher sur une série lance le repos (90 s par défaut, 60,
+     90, 120 ou 180 au choix) ; le compte à rebours vit dans la
+     ligne, et la fin vibre et sonne. Un second toucher l'arrête.
+     ============================================================ */
+  let repos = null;
+  const reposDuree = () => { const v = Number(Store.get('sportRepos', 90)); return [60, 90, 120, 180].indexOf(v) >= 0 ? v : 90; };
+  const reposReste = () => repos ? Math.max(0, (repos.fin - Date.now()) / 1000) : 0;
+  const mmss = (sec) => { const t = Math.ceil(sec); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  function lancerRepos(i) {
+    if (repos && repos.i === i) { arreterRepos(); UI.haptic('tick'); majRepos(true); return; }
+    arreterRepos();
+    repos = { i: i, fin: Date.now() + reposDuree() * 1000, tic: setInterval(() => majRepos(false), 250) };
+    UI.haptic('select');
+    majRepos(true);
+  }
+  function arreterRepos() {
+    if (repos) clearInterval(repos.tic);
+    repos = null;
+  }
+  function majRepos(structure) {
+    const sh = document.getElementById('sheet');
+    const ov = document.getElementById('ov');
+    /* Feuille fermée : la séance est abandonnée, le repos aussi. */
+    if (repos && !(ov && ov.classList.contains('on'))) { arreterRepos(); return; }
+    const ouverte = sh && sh.querySelector('[data-repos-i]');
+    if (repos && reposReste() <= 0) {
+      arreterRepos();
+      if (global.Feedback) Feedback.fire('alert');
+      else if ('vibrate' in navigator) { try { navigator.vibrate([14, 60, 14]); } catch (e) {} }
+      UI.toast('Repos terminé : série suivante');
+      structure = true;
+    }
+    if (!ouverte) return;
+    if (structure) {
+      sh.querySelectorAll('[data-repos-i]').forEach((el) => {
+        const on = !!repos && repos.i === +el.dataset.reposI;
+        el.classList.toggle('repos', on);
+        let c = el.querySelector('[data-repos-cpt]');
+        if (on && !c) {
+          c = document.createElement('span');
+          c.className = 'mg-repos tabnum'; c.setAttribute('data-repos-cpt', '');
+          el.insertBefore(c, el.querySelector('.sup'));
+        } else if (!on && c) c.remove();
+      });
+    }
+    const c = sh.querySelector('[data-repos-cpt]');
+    if (c && repos) c.textContent = mmss(reposReste());
+  }
+
+  /* ============================================================
+     La récupération tempère la séance (C8)
+
+     Une nuit courte ou une récupération en baisse (le bilan de
+     Santé), une charge au-dessus de 130 % : une ligne sous les deux
+     boutons, aujourd'hui seulement. À surveiller, pas un avis médical.
+     ============================================================ */
+  function ligneRecup() {
+    if (leJour !== UI.day.today()) return '';
+    const raisons = [];
+    try {
+      const b = global.Health && Health.bilan ? Health.bilan() : null;
+      const ids = b ? b.lignes.concat(b.autres || []).map((l) => l.id) : [];
+      if (ids.indexOf('sommeil') >= 0) raisons.push('nuits courtes');
+      if (ids.indexOf('recup') >= 0) raisons.push('récupération en baisse');
+    } catch (e) {}
+    try { const ch = charge(); if (ch && !ch.vide && ch.r > 1.3) raisons.push('charge haute'); } catch (e) {}
+    if (!raisons.length) return '';
+    const l = raisons.length > 1 ? raisons.slice(0, -1).join(', ') + ' et ' + raisons[raisons.length - 1] : raisons[0];
+    return '<p class="mg-leger">' + Icon('moon', 15) + '<span><b>Journée légère conseillée</b> : ' + UI.esc(l) +
+      '. À surveiller, pas un avis médical.</span></p>';
   }
 
   function ecranSeance() {
@@ -803,11 +892,12 @@
           '<span class="muted" style="font-size:12px">' + UI.esc(SPORT.MATERIEL[exo.materiel]) + '</span>' +
         '</div>' +
         '<div class="series">' + g.series.map((s, n) =>
-          '<div class="serie">' +
+          '<div class="serie mg-serie' + (repos && repos.i === s.i ? ' repos' : '') + '" data-repos-i="' + s.i + '" role="button" tabindex="0" aria-label="Lancer le repos après la série ' + (n + 1) + '">' +
             '<span class="num">' + (n + 1) + '</span>' +
             '<span class="val">' + (exo.mode === 'iso'
               ? UI.fmt.n(s.reps) + ' s'
               : (s.charge ? UI.fmt.n(s.charge) + ' kg × ' : '') + UI.fmt.n(s.reps)) + '</span>' +
+            (repos && repos.i === s.i ? '<span class="mg-repos tabnum" data-repos-cpt>' + mmss(reposReste()) + '</span>' : '') +
             '<button class="sup" data-supserie="' + s.i + '" aria-label="Retirer">' + Icon('close', 13) + '</button>' +
           '</div>').join('') + '</div>' +
         '<button class="btn sm soft" style="margin-top:10px" data-plusserie="' + UI.attr(g.exoId) + '">' +
@@ -826,8 +916,15 @@
           '<div><b>' + calc.series + '</b><span>séries</span></div>' +
         '</div>' +
 
+        (brouillon.demandePoids ? '<div class="mg-poids">' + Molette.html({ id: 'poids', label: 'Ton poids, pour les calories', unite: 'kg',
+            min: 35, max: 200, pas: 0.5, decimales: 1, valeur: brouillon.poids }) +
+          '<small class="aide">Demandé une fois : il rejoint Santé, où tu pourras le changer.</small></div>' : '') +
+
         '<label class="field" style="margin-top:14px"><span>Durée de la séance</span>' +
           '<input type="number" inputmode="numeric" data-min value="' + brouillon.minutes + '" min="1" max="300"></label>' +
+
+        (brouillon.series.length ? '<div class="mg-repos-tete"><small>Touche une série pour lancer le repos</small>' +
+          '<button class="habchip" data-repos-duree aria-label="Durée du repos">' + Icon('timer', 14) + '<span>Repos ' + reposDuree() + ' s</span></button></div>' : '') +
 
         blocs +
 
@@ -847,8 +944,29 @@
             if (b) b.textContent = UI.fmt.n(c.kcal);
           };
           sh.querySelector('[data-addexo]').onclick = () => choisirExo();
+          if (brouillon.demandePoids) Molette.activer(sh, () => {
+            const v = Molette.valeur(sh, 'poids');
+            if (!v) return;
+            brouillon.poids = v;
+            const c = SPORT.caloriesSeance(brouillon.series, brouillon.minutes, v);
+            const b = sh.querySelector('.bilan-seance b');
+            if (b) b.textContent = UI.fmt.n(c.kcal);
+          });
+          sh.querySelectorAll('[data-repos-i]').forEach((el) => {
+            const go = (e) => { if (e.target.closest('[data-supserie]')) return; lancerRepos(+el.dataset.reposI); };
+            el.onclick = go;
+            el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } };
+          });
+          const rd = sh.querySelector('[data-repos-duree]');
+          if (rd) rd.onclick = () => {
+            const l = [60, 90, 120, 180], v = l[(l.indexOf(reposDuree()) + 1) % l.length];
+            Store.set('sportRepos', v); UI.haptic('select');
+            rd.querySelector('span').textContent = 'Repos ' + v + ' s';
+          };
           sh.querySelectorAll('[data-plusserie]').forEach((b) => b.onclick = () => ajouterSerie(b.dataset.plusserie));
-          sh.querySelectorAll('[data-supserie]').forEach((b) => b.onclick = () => {
+          sh.querySelectorAll('[data-supserie]').forEach((b) => b.onclick = (e) => {
+            e.stopPropagation();
+            if (repos) arreterRepos();
             brouillon.series.splice(Number(b.dataset.supserie), 1);
             UI.haptic('light'); ecranSeance();
           });
@@ -1006,6 +1124,8 @@
 
   function enregistrerSeance() {
     const p = poids();
+    if (brouillon.demandePoids) noterPoids(brouillon.day, p);
+    arreterRepos();
     const calc = SPORT.caloriesSeance(brouillon.series, brouillon.minutes, p);
     const groupes = Array.from(new Set(brouillon.series.map((s) => {
       const e = SPORT.trouver(s.exoId);
@@ -1091,13 +1211,16 @@
   async function saisirSport(id, day) {
     const s = SPORT.sport(id);
     if (!s) return;
-    const p = poids();
+    let p = poids();
     const jourDefaut = day || leJour;
     const choixJours = [0, 1, 2, 3, 4, 5, 6].map((n) => UI.day.add(UI.day.today(), -n));
     /* Un jour plus ancien que la semaine reste proposé. */
     if (choixJours.indexOf(jourDefaut) < 0) choixJours.push(jourDefaut);
+    const sansPoids = poidsConnu() == null;
     const r = await UI.promptSheet(s.nom, [
       { name: 'minutes', label: 'Durée (minutes)', type: 'number', inputmode: 'numeric', value: 45 },
+      ...(sansPoids ? [{ name: 'poids', label: 'Ton poids (kg)', type: 'number', inputmode: 'decimal', step: '0.1', value: 75,
+        hint: 'Demandé une fois pour les calories : il rejoint Santé' }] : []),
       { name: 'intensite', label: 'Intensité', type: 'select', value: 'normale',
         options: SPORT.INTENSITES.map((i) => ({ v: i.id, n: i.nom })) },
       { name: 'jour', label: 'Quand', type: 'select', value: jourDefaut,
@@ -1106,6 +1229,7 @@
     if (!r) return;
 
     const minutes = Math.max(1, Number(r.minutes) || 1);
+    if (sansPoids && Number(r.poids) >= 30) { noterPoids(r.jour, r.poids); p = poids(); }
     const kcal = Math.round(SPORT.caloriesSport(s.met, minutes, p, r.intensite));
     const inten = SPORT.INTENSITES.find((i) => i.id === r.intensite);
 
