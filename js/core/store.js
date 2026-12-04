@@ -19,6 +19,7 @@
   const NS = 'ever.v1.';
   const listeners = new Map();
   let syncTimer = null;
+  let syncAt = 0;
 
   /* ---------- Ce qui ne quitte jamais l'appareil ----------
      Les clés d'API, les caches et les petits souvenirs d'interface
@@ -30,7 +31,11 @@
     'aiCache', 'aiJournal', 'aiModels', 'imgQuota', 'googleDayCache',
     'lastTab', 'portraitPhoto'
   ]);
-  const LOCAL_PREFIX = ['bq.', 'img.', 'dernier.', 'brief.'];
+  /* Les caches datés ou recalculables (météo `wx:`, bons plans `bp:`,
+     événements `events:`, lieux `actLoc.`, photos `ph.`) restent ici :
+     les synchroniser repoussait tout le bloc de réglages au serveur à
+     chaque relevé. */
+  const LOCAL_PREFIX = ['bq.', 'img.', 'dernier.', 'brief.', 'wx:', 'bp:', 'events:', 'actLoc.', 'ph.'];
   function localOnly(key) {
     const k = String(key || '');
     return k.charAt(0) === '_' || LOCAL_ONLY.has(k) || LOCAL_PREFIX.some((p) => k.indexOf(p) === 0);
@@ -113,10 +118,31 @@
     return on;
   }
 
-  /* ---------- Historique transversal ---------- */
+  /* ---------- Historique transversal ----------
+     Les familles bavardes (tirages, aliments, repas, qui doublent
+     déjà leur propre collection) ont un plafond : elles ne chassent
+     plus du journal les moments qui comptent (tenue, sortie, humeur,
+     refus). Les autres familles gardent le plafond général. */
+  const PLAFONDS = { 'tirage': 150, 'humeur-tire': 150, 'aliment': 150, 'meal': 150 };
   function log(kind, payload) {
+    /* Une fiche ouverte n'est pas un moment vécu : un simple compteur
+       local (pour Progression), rien dans le journal synchronisé. */
+    if (kind === 'codex-open') {
+      const v = raw('s.dernier.codexVus', 0);
+      write('s.dernier.codexVus', (typeof v === 'number' ? v : (v && v.n) || 0) + 1);
+      return;
+    }
     const arr = raw('c.history', []);
     arr.unshift({ id: UI.uid(), kind: kind, at: Date.now(), _at: Date.now(), _up: Date.now(), payload: payload || {} });
+    const max = PLAFONDS[kind];
+    if (max !== undefined) {
+      let n = 0;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i].kind !== kind || arr[i]._del) continue;
+        n++;
+        if (n > max) { arr.splice(i, 1); i--; }
+      }
+    }
     if (arr.length > 800) arr.length = 800;
     saveAll('history', arr);
     emit('history', kind);
@@ -147,8 +173,15 @@
     /* Le point de synchro de la barre du haut passe en « creux ». */
     emit('dirty', name);
     if (!global.Cloud || !Cloud.ready()) return;
+    /* Le journal (800 entrées) part groupé, 15 s après la dernière
+       écriture ; le reste part 1,5 s après. Un envoi emporte tout ce
+       qui est en attente, journal compris. */
+    const delai = name === 'history' ? 15000 : 1500;
+    const echeance = Date.now() + delai;
+    if (syncTimer && syncAt && syncAt <= echeance && name === 'history') return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => { push(); }, 1500);
+    syncAt = echeance;
+    syncTimer = setTimeout(() => { syncTimer = null; syncAt = 0; push(); }, delai);
   }
 
   async function push() {
@@ -275,6 +308,28 @@
     emit('wiped', scope);
   }
 
+  /* ---------- Purge des caches datés ----------
+     `purger('bp:', 14)` retire les réglages dont la clé commence par
+     le préfixe et porte une date (AAAA-MM-JJ) de plus de `jours`.
+     Une clé sans date n'est jamais touchée. Rend le nombre retiré. */
+  function purger(prefixe, jours) {
+    const limite = new Date();
+    limite.setHours(0, 0, 0, 0);
+    limite.setDate(limite.getDate() - (jours == null ? 14 : jours));
+    let n = 0, synchro = false;
+    SETTING_KEYS().forEach((k) => {
+      if (k.indexOf(prefixe) !== 0) return;
+      const m = k.match(/(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return;
+      const d = new Date(+m[1], +m[2] - 1, +m[3]);
+      if (isNaN(d) || d >= limite) return;
+      try { localStorage.removeItem(NS + 's.' + k); n++; if (!localOnly(k)) synchro = true; } catch (e) {}
+    });
+    /* Une clé synchronisée retirée doit aussi disparaître du serveur. */
+    if (synchro) markDirty('settings');
+    return n;
+  }
+
   function usage() {
     let bytes = 0;
     Object.keys(localStorage).forEach((k) => { if (k.indexOf(NS) === 0) bytes += (localStorage.getItem(k) || '').length + k.length; });
@@ -288,7 +343,7 @@
     on, emit,
     push, pull, markDirty, localOnly,
     pending: () => dirty.size,
-    exportAll, importAll, wipe, usage,
+    exportAll, importAll, wipe, usage, purger,
     NS: NS
   };
 })(window);

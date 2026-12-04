@@ -5,11 +5,16 @@
    aucune donnée : il résume, et chaque carte ouvre l'écran
    propriétaire. Dans l'ordre :
      1. la pastille lieu et météo ;
-     2. quatre gestes ronds (Repas, Eau, Mon café, Humeur) ;
+     2. les gestes ronds (4 à 6, choisis dans Moi > Accueil et
+        gestes : Repas, Eau, Mon café, Humeur, Séance, Je la porte) ;
      3. l'aperçu de la tenue du jour ;
-     4. le bilan (une phrase, kcal et eau restantes) ;
+     4. le bilan (une phrase, kcal et eau restantes, objectif du
+        jour ajusté par la séance) ;
      5. le brief du jour (js/engines/brief.js) : 3 puces d'aperçu,
-        la feuille complète au toucher.
+        la feuille complète au toucher ;
+     6. 0 à 2 cartes de moment (anniversaire, ce soir, voir
+        quelqu'un, nouvelle saison, bilan du dimanche, quête presque
+        finie, midi), chacune masquable pour la journée.
    Une carte vide devient une carte « premier pas », à une seule
    action. Le tout tient en un écran et demi à 390 x 844.
    ============================================================ */
@@ -31,7 +36,7 @@
     if (global.Outfits && Outfits.choisir) Promise.resolve().then(() => Outfits.choisir()).catch(() => {});
     /* Ce qui change ailleurs (un repas, un verre d'eau, la ville, la
        tenue composée) se voit ici sans recharger. */
-    const suivis = /^(coll:meals|coll:healthDays|coll:garments|coll:outfits|setting:water\.|setting:tenuesJour|setting:place|place$)/;
+    const suivis = /^(coll:meals|coll:healthDays|coll:garments|coll:outfits|coll:seances|coll:people|coll:calendarEvents|coll:media|coll:giftIdeas|setting:water\.|setting:tenuesJour|setting:place|setting:nutriGoals|setting:accueilGestes|setting:codexStock_ck|setting:dernier\.momentMasque|place$)/;
     let attente = null;
     detache = Store.on('*', (evt) => {
       if (!actif || !suivis.test(evt)) return;
@@ -60,7 +65,7 @@
   function render() {
     if (!root || !actif) return;
     root.innerHTML = '<div class="wrap aujourdhui">' +
-      pastille() + gestes() + carteTenue() + carteBilan() + carteBrief() +
+      pastille() + gestes() + carteTenue() + carteBilan() + carteBrief() + cartesMoment() +
       '</div>';
     bind();
     if (global.Photos) Photos.hydrate(root);
@@ -90,19 +95,49 @@
     cible.textContent = ' · ' + wx.temp + '° ' + String(wx.text || '').toLowerCase();
   }
 
-  /* ---------- 2. Les gestes ---------- */
-  const GESTES = [
-    { id: 'repas',  icon: 'plate',  nom: 'Repas',    aria: 'Ajouter un repas' },
-    { id: 'eau',    icon: 'water',  nom: '+250 ml',  aria: 'Ajouter 250 ml d\'eau' },
-    { id: 'cafe',   icon: 'coffee', nom: 'Mon café', aria: 'Noter mon café habituel' },
-    { id: 'humeur', icon: 'pulse',  nom: 'Humeur',   aria: 'Noter mon humeur et ma journée' }
-  ];
+  /* ---------- 2. Les gestes ----------
+     Choisis et rangés dans Moi > Accueil et gestes (4 à 6), réglage
+     `accueilGestes` : { ids, verre }. « Mon café » ne s'affiche
+     qu'une fois un café habituel connu. */
+  const GESTES = {
+    repas:  { icon: 'plate',    nom: 'Repas',       aria: 'Ajouter un repas', desc: 'Photo, code-barres ou recettes' },
+    eau:    { icon: 'water',    nom: (v) => '+' + v + ' ml', aria: (v) => 'Ajouter ' + v + ' ml d\'eau', desc: 'Un verre d\'un toucher' },
+    cafe:   { icon: 'coffee',   nom: 'Mon café',    aria: 'Noter mon café habituel', desc: 'Ton café habituel' },
+    humeur: { icon: 'pulse',    nom: 'Humeur',      aria: 'Noter mon humeur et ma journée', desc: 'Humeur et énergie' },
+    seance: { icon: 'dumbbell', nom: 'Séance',      aria: 'Noter une séance de sport', desc: 'Noter une séance' },
+    porte:  { icon: 'shirt',    nom: 'Je la porte', aria: 'Je porte la tenue du jour', desc: 'Tenue du jour portée' }
+  };
+  const GESTES_DEFAUT = ['repas', 'eau', 'cafe', 'humeur'];
+  const GESTES_ORDRE = ['repas', 'eau', 'cafe', 'humeur', 'seance', 'porte'];
+  function accueil() {
+    const c = Store.get('accueilGestes', null) || {};
+    let ids = (Array.isArray(c.ids) ? c.ids : GESTES_DEFAUT).filter((id, i, a) => GESTES[id] && a.indexOf(id) === i).slice(0, 6);
+    if (!ids.length) ids = GESTES_DEFAUT.slice();
+    return { ids: ids, verre: Number(c.verre) === 330 ? 330 : 250 };
+  }
+  const verre = () => accueil().verre;
+  function cafeConnu() {
+    try { return !!(global.Codex && Codex.cafeHabituel && Codex.cafeHabituel()); } catch (e) { return false; }
+  }
+  function gestesVisibles() {
+    return accueil().ids.filter((id) => {
+      if (id === 'cafe') return cafeConnu();
+      if (id === 'seance') return !!(global.Sport && Sport.nouvelleSeance);
+      if (id === 'porte') return !!(global.Outfits && Outfits.porter);
+      return true;
+    });
+  }
   function gestes() {
-    return '<div class="auj-gestes" role="group" aria-label="Mes gestes">' + GESTES.map((g) =>
-      '<div class="auj-geste">' +
-        '<button class="iconbtn" data-geste="' + g.id + '" aria-label="' + UI.attr(g.aria) + '">' + Icon(g.icon, 22) + '</button>' +
-        '<small aria-hidden="true">' + UI.esc(g.nom) + '</small>' +
-      '</div>').join('') + '</div>';
+    const v = verre();
+    const ids = gestesVisibles();
+    const val = (x) => (typeof x === 'function' ? x(v) : x);
+    return '<div class="auj-gestes" data-n="' + ids.length + '" role="group" aria-label="Mes gestes">' + ids.map((id) => {
+      const g = GESTES[id];
+      return '<div class="auj-geste">' +
+        '<button class="iconbtn" data-geste="' + id + '" aria-label="' + UI.attr(val(g.aria)) + '">' + Icon(g.icon, 22) + '</button>' +
+        '<small aria-hidden="true">' + UI.esc(val(g.nom)) + '</small>' +
+      '</div>';
+    }).join('') + '</div>';
   }
 
   const METHODES = [
@@ -135,11 +170,12 @@
 
   function boireEau(btn) {
     if (!global.Food || !Food.eau) { App.go('#/forme/alimentation'); return; }
-    const avant = Food.eau(250);
+    const ml = verre();
+    const avant = Food.eau(ml);
     UI.haptic('light');
     if (global.Anim && Anim.gouttes && btn) Anim.gouttes(btn);
-    const total = avant + 250;
-    UI.toast('+250 ml · ' + litres(total) + ' aujourd\'hui', 5000, {
+    const total = avant + ml;
+    UI.toast('+' + ml + ' ml · ' + litres(total) + ' aujourd\'hui', 5000, {
       label: 'Annuler',
       fn: () => { Food.setWater(avant); UI.haptic('light'); }
     });
@@ -184,7 +220,14 @@
           ok.disabled = false;
           UI.haptic('select');
         }));
-        ok.onclick = () => { UI.closeSheet(); noterHumeur(choix, avant); };
+        ok.onclick = () => {
+          /* C16 : une humeur basse, ou cinq jours sans voir personne,
+             ouvre une proposition douce, une fois par jour au plus. */
+          const proposer = doitProposerLien(choix.humeur);
+          if (!proposer) UI.closeSheet();
+          noterHumeur(choix, avant);
+          if (proposer) proposerLien(sh);
+        };
         sh.querySelector('[data-tout]').onclick = () => {
           UI.closeSheet();
           setTimeout(() => { if (global.Health && Health.saisir) Health.saisir(); else App.go('#/forme/sante'); }, 200);
@@ -209,6 +252,38 @@
       ECHELLES.forEach((e) => { remis[e.cle] = avant[e.cle] != null ? avant[e.cle] : null; });
       Store.put('healthDays', avant.id, remis);
     });
+  }
+
+  function doitProposerLien(humeur) {
+    if (Store.get('dernier.proposeLien', null) === jour()) return false;
+    if (!global.Activities || typeof Activities.tirage !== 'function') return false;
+    if (humeur && humeur <= 2) return true;
+    let n = null;
+    try { n = global.Mood && Mood.joursSansLien ? Mood.joursSansLien() : null; } catch (e) { n = null; }
+    return n != null && n >= 5;
+  }
+  function troisIdeesAPlusieurs() {
+    Store.set('dernier.proposeLien', jour());
+    App.ouvrirDans('#/sortir/idees', { fn: () => Activities.tirage({ mode: 'trois', mood: 'seul' }) });
+  }
+  function proposerLien(sh) {
+    Store.set('dernier.proposeLien', jour());
+    const corps = sh.querySelector('.mbody.humeur');
+    if (!corps) { UI.closeSheet(); return; }
+    corps.innerHTML = '<h2 style="font-size:22px;margin-bottom:4px">C\'est noté</h2>' +
+      '<p class="mdesc">Tu retrouves ton humeur dans Santé.</p>' +
+      '<div class="list auj-lien">' +
+        '<button class="rowitem" data-lien><span class="ic neutre">' + Icon('users', 17) + '</span>' +
+          '<span class="tx"><b>Envie de voir quelqu\'un\u00a0?</b><small>Trois idées à plusieurs, près de chez toi</small></span>' +
+          '<span class="rt">' + Icon('next', 15) + '</span></button>' +
+      '</div>' +
+      '<button class="btn ghost block" data-fermer>Fermer</button>';
+    corps.querySelector('[data-lien]').onclick = () => {
+      UI.haptic('light');
+      UI.closeSheet();
+      setTimeout(troisIdeesAPlusieurs, 180);
+    };
+    corps.querySelector('[data-fermer]').onclick = () => UI.closeSheet();
   }
 
   const litres = (ml) => (Math.round(ml / 100) / 10).toLocaleString('fr-FR') + ' L';
@@ -260,7 +335,19 @@
       '</div></div>';
   }
 
-  /* ---------- 4. Le bilan ---------- */
+  /* ---------- 4. Le bilan ----------
+     C4 : l'objectif du jour vient de Food.objectifJour (base +
+     séance du jour) quand Manger-Forme l'expose ; sinon l'objectif
+     de base. Il n'est jamais enregistré : Food.goals() reste la base. */
+  function objectif() {
+    const base = Food.goals();
+    if (base.sport === false || !global.Food || typeof Food.objectifJour !== 'function') return { kcal: base.kcal, water: base.water, prot: base.prot, bonus: null };
+    try {
+      const o = Food.objectifJour(jour());
+      if (o && isFinite(o.kcal)) return { kcal: o.kcal, water: isFinite(o.water) ? o.water : base.water, prot: o.prot, bonus: o.bonus || null };
+    } catch (e) {}
+    return { kcal: base.kcal, water: base.water, prot: base.prot, bonus: null };
+  }
   function carteBilan() {
     const repasJamais = !Store.all('meals').length;
     const santeJamais = !Store.all('healthDays').length;
@@ -268,10 +355,10 @@
       return premierPas('repas', 'plate', 'Note ton premier repas',
         'Le bilan du jour se remplit avec ton journal et ta santé.');
     }
-    const g = Food.goals();
+    const g = objectif();
     const mange = Food.totals(Food.entries(jour())).kcal;
     const reste = Math.round((g.kcal || 2000) - mange);
-    const eau = Food.water ? Food.water() : Store.get('water.' + jour(), 0);
+    const eau = Food.water ? Food.water(jour()) : Store.get('water.' + jour(), 0);
     const eauReste = Math.max(0, (g.water || 2500) - eau);
 
     /* Health.bilan rend toujours le bilan du moteur js/engines/bilan.js
@@ -295,6 +382,7 @@
       '<span class="auj-feu" data-feu="' + feu + '" role="img" aria-label="Tendance : ' + libelles[feu] + '"><i></i></span>' +
       '<span class="tx"><small>Bilan du jour</small><b>' + UI.esc(phrase) + '</b>' +
         '<span class="auj-sous tabnum">' + kcal + ' · ' + eauTxt + '</span>' +
+        (g.bonus && g.bonus.kcal ? '<span class="auj-plus tabnum">Dont +' + UI.fmt.n(g.bonus.kcal) + ' kcal de séance</span>' : '') +
         '<span class="auj-note">Une lecture de tendance, pas un avis médical.</span></span>' +
       '<span class="auj-chev">' + Icon('next', 16) + '</span></button>';
   }
@@ -335,6 +423,253 @@
     if (b) b.onclick = () => { UI.haptic('light'); Brief.ouvrir(); };
   }
 
+  /* ============================================================
+     6. Les cartes de moment (N1)
+
+     0 à 2 cartes sous le brief, choisies selon l'heure et les
+     données. Chaque source rend une carte au format commun (§5.3
+     du plan v14) : { id, prio, icon, sur, titre, sous, go, act }.
+     Les producteurs des autres univers (Gifts.moment, Media.moment,
+     FoodRoulette.moment) sont appelés derrière une garde ; le ✕
+     masque une carte pour la journée (`dernier.momentMasque`).
+     ============================================================ */
+  const MAX_MOMENTS = 2;
+  const essayer = (f) => { try { return f(); } catch (e) { console.warn('[EVER] moment', e); return null; } };
+  const fn = (mod, nom) => (global[mod] && typeof global[mod][nom] === 'function' ? global[mod][nom] : null);
+
+  function masques() {
+    const m = Store.get('dernier.momentMasque', null);
+    return m && m.day === jour() && Array.isArray(m.ids) ? m.ids : [];
+  }
+  function masquer(id) {
+    const ids = masques();
+    if (ids.indexOf(id) < 0) ids.push(id);
+    Store.set('dernier.momentMasque', { day: jour(), ids: ids });
+  }
+
+  const quandJ = (n) => (n === 0 ? 'Aujourd\'hui' : n === 1 ? 'Demain' : 'Dans ' + n + ' jours');
+
+  /* C15 : un anniversaire à J-14 ou moins. */
+  function momentAnniv() {
+    const prod = fn('Gifts', 'moment');
+    if (prod) return prod();
+    const l = global.Brief && Brief.prochains ? Brief.prochains(14) : [];
+    const p = l && l[0];
+    if (!p) return null;
+    const idee = p.idees && p.idees[0] && p.idees[0].nom;
+    return {
+      id: 'anniv:' + p.id, prio: p.jours <= 3 ? 90 : 55, icon: 'gift',
+      sur: quandJ(p.jours), titre: p.nom,
+      sous: idee ? 'Sa liste : ' + idee : 'Sa date, le ' + p.le,
+      go: p.hash || '#/sortir/cadeaux/' + encodeURIComponent(p.id),
+      act: { label: 'Trouver une idée', fn: () => App.ouvrirDans(p.hash || '#/sortir/cadeaux/' + encodeURIComponent(p.id), { chaine: [{ sel: '[data-act="roue"]' }] }) }
+    };
+  }
+
+  /* C17 : ce soir, un film de ma liste et un cocktail faisable. */
+  function soireeMedia() {
+    const cal = fn('Cal', 'dayEvents');
+    if (!cal) return null;
+    const now = Date.now();
+    return (cal(jour()) || []).find((e) => e.kind === 'media' && e.end > now && new Date(e.start).getHours() >= 17) || null;
+  }
+  function momentSoir() {
+    const h = new Date().getHours(), j = new Date().getDay();
+    const ev = soireeMedia();
+    if (!ev && !(h >= 18 && (j === 5 || j === 6))) return null;
+    const film = fn('Media', 'pourCeSoir') ? essayer(() => Media.pourCeSoir()) : null;
+    const ck = fn('Codex', 'faisables') ? essayer(() => Codex.faisables('ck', 1)) : null;
+    const cocktail = Array.isArray(ck) && ck[0] ? ck[0] : null;
+    if (!film && !cocktail) return null;
+    const plats = (global.Media && Media.PLATEFORMES) || {};
+    const moities = [];
+    if (film) moities.push({ icon: 'film', sur: film.type === 'serie' ? 'Une série' : 'Un film',
+      titre: film.titre, sous: film.plateforme && plats[film.plateforme] ? plats[film.plateforme].nom : (film.minutes ? film.minutes + ' min' : 'Dans ta liste'),
+      ouvrir: () => App.ouvrirDans('#/sortir/films', fn('Media', 'ouvrir') ? { fn: () => Media.ouvrir(film.id) } : {}) });
+    if (cocktail) moities.push({ icon: 'glass', sur: 'Un cocktail', titre: cocktail.nom,
+      sous: 'Avec ton bar',
+      ouvrir: () => App.ouvrirDans('#/manger/bar', fn('Codex', 'ouvrir') ? { fn: () => Codex.ouvrir(cocktail.id, 'ck') } : {}) });
+    return { id: 'soir:' + jour(), prio: 70, icon: 'moon', sur: ev ? 'Ce soir · ' + ev.title : 'Ce soir', titre: 'Ce soir', moities: moities };
+  }
+
+  /* C16 : cinq jours sans voir personne, une proposition douce. */
+  function momentLien() {
+    if (Store.get('dernier.proposeLien', null) === jour()) return null;
+    if (!fn('Activities', 'tirage') || !fn('Mood', 'joursSansLien')) return null;
+    const n = Mood.joursSansLien();
+    if (n == null || n < 5) return null;
+    return { id: 'lien:' + jour(), prio: 60, icon: 'users', sur: 'Une idée', titre: 'Envie de voir quelqu\'un ?',
+      sous: 'Trois idées de sortie à plusieurs.', ouvrir: troisIdeesAPlusieurs };
+  }
+
+  /* N2 : le dimanche à partir de 17 h. */
+  function momentDimanche() {
+    const d = new Date();
+    if (d.getDay() !== 0 || d.getHours() < 17) return null;
+    return { id: 'dimanche:' + jour(), prio: 50, icon: 'chart', sur: 'Dimanche', titre: 'Ta semaine en un coup d\'œil',
+      sous: phraseSemaine(donneesSemaine()), ouvrir: bilanDimanche };
+  }
+
+  /* Une quête de la semaine à un pas de la fin. */
+  const QUETE_GO = { journal: '#/forme/alimentation', analyse: '#/forme/alimentation', bouger: '#/forme/sante',
+    seance: '#/forme/sante/sport', roulette: '#/manger/delices', sortir: '#/sortir/idees', decouvrir: '#/sortir/ville' };
+  function momentQuete() {
+    if (!fn('Game', 'quests')) return null;
+    const q = (Game.quests() || []).find((x) => x.value > 0 && x.target - x.value === 1);
+    if (!q) return null;
+    return { id: 'quete:' + q.id, prio: 25, icon: q.icon || 'trophy', sur: 'Quête de la semaine', titre: q.nom,
+      sous: 'Plus qu\'une, ' + q.value + ' sur ' + q.target + '.', go: QUETE_GO[q.id] || '#/moi/paliers' };
+  }
+
+  function moments() {
+    const caches = masques();
+    const sources = [momentAnniv, momentSoir, momentLien, () => (fn('Media', 'moment') ? Media.moment() : null),
+      momentDimanche, momentQuete, () => (fn('FoodRoulette', 'moment') ? FoodRoulette.moment() : null)];
+    return sources.map(essayer)
+      .filter((c) => c && c.id && (c.titre || c.moities) && caches.indexOf(c.id) < 0)
+      .sort((a, b) => (b.prio || 0) - (a.prio || 0))
+      .slice(0, MAX_MOMENTS);
+  }
+
+  let enCours = [];
+  function cartesMoment() {
+    enCours = moments();
+    if (!enCours.length) return '';
+    return '<div class="auj-moments">' + enCours.map((c, i) => {
+      const fermer = '<button class="iconbtn auj-moment-x" data-mx="' + i + '" aria-label="' + UI.attr('Masquer « ' + (c.titre || '') + ' » pour aujourd\'hui') + '">' + Icon('close', 14) + '</button>';
+      if (c.moities) {
+        return '<div class="panel auj-carte auj-moment soir" data-moment="' + UI.attr(c.id) + '">' +
+          '<div class="auj-moment-tete"><span class="auj-ic">' + Icon(c.icon || 'moon', 18) + '</span>' +
+            '<span class="tx"><small>' + UI.esc(c.sur || 'Ce soir') + '</small></span>' + fermer + '</div>' +
+          '<div class="auj-moities">' + c.moities.map((m, k) =>
+            '<button class="auj-moitie" data-mm="' + i + ':' + k + '">' +
+              '<span class="auj-moitie-ic">' + Icon(m.icon, 16) + '</span>' +
+              '<span class="tx"><small>' + UI.esc(m.sur) + '</small><b>' + UI.esc(m.titre) + '</b>' +
+                (m.sous ? '<span class="auj-sous">' + UI.esc(m.sous) + '</span>' : '') + '</span></button>').join('') +
+          '</div></div>';
+      }
+      const act = c.act && c.act.label && typeof c.act.fn === 'function';
+      return '<div class="panel auj-carte auj-moment' + (act ? ' avec-act' : '') + '" data-moment="' + UI.attr(c.id) + '">' +
+        '<div class="auj-moment-ligne">' +
+          '<button class="auj-moment-main" data-mo="' + i + '">' +
+            '<span class="auj-ic">' + Icon(c.icon || 'sparkle', 20) + '</span>' +
+            '<span class="tx">' + (c.sur ? '<small>' + UI.esc(c.sur) + '</small>' : '') + '<b>' + UI.esc(c.titre) + '</b>' +
+              (c.sous ? '<span class="auj-sous">' + UI.esc(c.sous) + '</span>' : '') + '</span>' +
+          '</button>' + fermer +
+        '</div>' +
+        (act ? '<div class="auj-moment-bas"><button class="btn sm auj-moment-act" data-ma="' + i + '">' + UI.esc(c.act.label) + '</button></div>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function lierMoments() {
+    const c = (i) => enCours[Number(i)];
+    root.querySelectorAll('[data-mo]').forEach((b) => b.onclick = () => {
+      const m = c(b.dataset.mo);
+      if (!m) return;
+      UI.haptic('light');
+      if (typeof m.ouvrir === 'function') m.ouvrir();
+      else if (m.go) App.go(m.go);
+    });
+    root.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => {
+      const m = c(b.dataset.ma);
+      if (!m || !m.act || typeof m.act.fn !== 'function') return;
+      UI.haptic('light');
+      try { m.act.fn(); } catch (e) { console.error(e); }
+    });
+    root.querySelectorAll('[data-mm]').forEach((b) => b.onclick = () => {
+      const [i, k] = b.dataset.mm.split(':');
+      const m = c(i), moitie = m && m.moities && m.moities[Number(k)];
+      if (!moitie) return;
+      UI.haptic('light');
+      moitie.ouvrir();
+    });
+    root.querySelectorAll('[data-mx]').forEach((b) => b.onclick = () => {
+      const m = c(b.dataset.mx);
+      if (!m) return;
+      UI.haptic('light');
+      const carte = b.closest('.auj-moment');
+      masquer(m.id);
+      if (carte) carte.classList.add('part');
+      setTimeout(() => { if (root && actif) render(); }, 200);
+    });
+  }
+
+  /* ============================================================
+     Le bilan du dimanche (N2, C19)
+
+     Une feuille de verre : forme, assiette, sport, sorties, tenues,
+     la tasse à remplir, une phrase pour la semaine. Chaque ligne
+     ouvre l'écran qui possède la donnée : rien n'est recopié.
+     ============================================================ */
+  function donneesSemaine() {
+    const o = {};
+    o.forme = essayer(() => (fn('Health', 'momentSemaine') ? Health.momentSemaine() : null));
+    if (!o.forme) {
+      const B = essayer(() => (fn('Health', 'bilan') ? Health.bilan() : null));
+      if (B && !B.vide && B.titre) o.forme = { feu: { ok: 'vert', surveiller: 'orange', medecin: 'rouge' }[B.niveau] || 'neutre', phrase: B.titre, lignes: [] };
+    }
+    const S = essayer(() => (fn('Food', 'summary') ? Food.summary(7) : null)) || [];
+    const notes = S.filter((d) => d.kcal > 0);
+    o.assiette = notes.length ? { jours: notes.length, kcal: Math.round(notes.reduce((a, d) => a + d.kcal, 0) / notes.length),
+      prot: Math.round(notes.reduce((a, d) => a + (d.prot || 0), 0) / notes.length) } : null;
+    o.sport = essayer(() => (fn('Sport', 'semaine') ? Sport.semaine(7) : null));
+    o.sorties = essayer(() => (fn('Activities', 'semaine') ? Activities.semaine() : null));
+    o.tenues = essayer(() => (fn('Outfits', 'semaine') ? Outfits.semaine() : null));
+    const v = essayer(() => (fn('Mood', 'pluVide') ? Mood.pluVide(7) : null));
+    const mol = v && v.molecule && global.MOODS && MOODS.MOLECULES ? MOODS.MOLECULES[v.molecule] : null;
+    o.tasse = mol ? { nom: mol.court || mol.nom, role: mol.role, vide: v.compte === 0 } : null;
+    return o;
+  }
+
+  /* Une phrase pour la semaine, par règles : ce qui a été tenu,
+     puis une seule chose à tenter. Jamais d'injonction. */
+  function phraseSemaine(o) {
+    const bien = [], tenter = [];
+    if (o.sport && o.sport.seances >= 2) bien.push(o.sport.seances + ' séances');
+    else if (o.sport && o.sport.seances === 0) tenter.push('une séance courte');
+    if (o.assiette && o.assiette.jours >= 5) bien.push('un journal tenu ' + o.assiette.jours + ' jours');
+    if (o.sorties && o.sorties.avecQuelquun > 0) bien.push(o.sorties.avecQuelquun > 1 ? o.sorties.avecQuelquun + ' moments à plusieurs' : 'un moment à plusieurs');
+    else if (o.sorties) tenter.push('un moment avec quelqu\'un');
+    if (o.tasse && o.tasse.vide && !tenter.length) tenter.push(String(o.tasse.nom).toLowerCase());
+    if (!bien.length && !tenter.length) return 'Une semaine calme. La prochaine se remplit au fil des gestes.';
+    let p = bien.length ? 'Belle semaine : ' + (bien.length > 1 ? bien.slice(0, -1).join(', ') + ' et ' + bien[bien.length - 1] : bien[0]) + '.' : 'Une semaine tranquille.';
+    if (tenter[0]) p += ' Cette semaine, peut-être ' + tenter[0] + '.';
+    return p;
+  }
+
+  function bilanDimanche() {
+    const o = donneesSemaine();
+    const lignes = [];
+    const l = (icon, titre, valeur, go) => lignes.push({ icon, titre, valeur, go });
+    if (o.forme) l('pulse', 'Forme', o.forme.phrase || 'Pas encore de tendance', '#/forme/sante');
+    l('plate', 'Assiette', o.assiette ? o.assiette.jours + ' jour' + (o.assiette.jours > 1 ? 's' : '') + ' notés · ' + UI.fmt.n(o.assiette.kcal) + ' kcal en moyenne'
+      : 'Rien de noté cette semaine', '#/forme/alimentation');
+    if (o.sport) l('dumbbell', 'Sport', o.sport.seances ? o.sport.seances + ' séance' + (o.sport.seances > 1 ? 's' : '') + ' · ' + UI.fmt.n(o.sport.minutes) + ' min'
+      : 'Aucune séance', '#/forme/sante/sport');
+    if (o.sorties) l('activity', 'Sorties', o.sorties.sorties ? o.sorties.sorties + ' sortie' + (o.sorties.sorties > 1 ? 's' : '') +
+      (o.sorties.avecQuelquun ? ' · ' + o.sorties.avecQuelquun + ' à plusieurs' : '') : 'Pas de sortie notée', '#/sortir/idees');
+    if (o.tenues) l('shirt', 'Tenues', (o.tenues.portees ? o.tenues.portees + ' portée' + (o.tenues.portees > 1 ? 's' : '') : 'Aucune portée') +
+      (o.tenues.dormantes ? ' · ' + o.tenues.dormantes + ' pièce' + (o.tenues.dormantes > 1 ? 's' : '') + ' qui dort' + (o.tenues.dormantes > 1 ? 'ent' : '') : ''), '#/style/tenues');
+    if (o.tasse) l('heart', 'Tasse à remplir', o.tasse.nom + (o.tasse.role ? ' · ' + o.tasse.role.toLowerCase() : ''), '#/moi/paliers');
+    UI.openSheet('<div class="mbody auj-semaine">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">Ta semaine</h2>' +
+      '<p class="mdesc">' + UI.esc(phraseSemaine(o)) + '</p>' +
+      '<div class="list">' + lignes.map((x, i) =>
+        '<button class="rowitem" data-sg="' + i + '"><span class="ic neutre">' + Icon(x.icon, 17) + '</span>' +
+        '<span class="tx"><b>' + UI.esc(x.titre) + '</b><small>' + UI.esc(x.valeur) + '</small></span>' +
+        '<span class="rt">' + Icon('next', 15) + '</span></button>').join('') + '</div>' +
+      '<p class="auj-note" style="margin-top:12px">Une lecture de tendance, pas un avis médical.</p>' +
+      '</div>', {
+      onMount: (sh) => sh.querySelectorAll('[data-sg]').forEach((b) => b.onclick = () => {
+        const x = lignes[Number(b.dataset.sg)];
+        UI.haptic('light');
+        UI.closeSheet();
+        setTimeout(() => App.go(x.go), 180);
+      })
+    });
+  }
+
   /* Une carte « premier pas » : une seule action, qui disparaît une
      fois faite. */
   function premierPas(cible, icon, titre, texte) {
@@ -365,6 +700,23 @@
     if (root && root.isConnected) render();
   }
 
+  /* C18 : la séance s'ouvre sur aujourd'hui ; une fois enregistrée,
+     l'objectif du jour (C4) suit au redessin. */
+  function seance() {
+    UI.haptic('light');
+    if (!global.Sport || !Sport.nouvelleSeance) { App.go('#/forme/sante/sport'); return; }
+    Sport.nouvelleSeance(jour(), () => { if (root && actif) render(); });
+  }
+  function jeLaPorte() {
+    if (!global.Outfits || !Outfits.porter) { App.go('#/style/tenues'); return; }
+    let deja = null, t = null;
+    try { deja = Outfits.porteeAujourdhui ? Outfits.porteeAujourdhui() : null; } catch (e) { deja = null; }
+    if (deja) { UI.haptic('light'); UI.toast('Déjà portée aujourd\'hui'); return; }
+    try { const l = Outfits.duJour ? Outfits.duJour() : null; t = l && l[0]; } catch (e) { t = null; }
+    if (!t) { UI.haptic('light'); App.go('#/style/tenues'); return; }
+    Outfits.porter(t.id || undefined);
+  }
+
   function bind() {
     root.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => { UI.haptic('light'); App.go(b.dataset.go); });
     root.querySelectorAll('[data-geste]').forEach((b) => b.onclick = () => {
@@ -373,6 +725,8 @@
       else if (g === 'eau') boireEau(b);
       else if (g === 'cafe') monCafe();
       else if (g === 'humeur') { UI.haptic('light'); feuilleHumeur(); }
+      else if (g === 'seance') seance();
+      else if (g === 'porte') jeLaPorte();
     });
     root.querySelectorAll('[data-tenue]').forEach((b) => b.onclick = (ev) => {
       ev.stopPropagation();
@@ -382,6 +736,7 @@
       else if (a === 'changer') { UI.haptic('light'); if (Outfits.changer) Outfits.changer(); else App.go('#/style/tenues'); }
     });
     lierBrief();
+    lierMoments();
     const lieu = root.querySelector('[data-act="lieu"]');
     if (lieu) lieu.onclick = () => {
       UI.haptic('light');
@@ -584,5 +939,10 @@
   }
 
   App.register('today', { mount: mount, unmount: unmount });
-  global.Today = { mount, visite: (rejouer) => visite(rejouer) };
+  global.Today = {
+    mount, visite: (rejouer) => visite(rejouer),
+    /* Pour Moi > Accueil et gestes */
+    GESTES, GESTES_ORDRE, GESTES_DEFAUT, accueil, cafeConnu,
+    moments, bilanDimanche
+  };
 })(window);

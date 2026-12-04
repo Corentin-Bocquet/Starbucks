@@ -462,20 +462,22 @@
      ouvre une pop-up, ou chaque famille a son carrousel.
      ============================================================ */
   const LABELS = {
-    activite: 'Activités', etablissement: 'Adresses', aliment: 'Délices',
+    activite: 'Activités', aliment: 'Délices',
     cadeau: 'Cadeaux', media: 'Films et séries', meal: 'Repas',
-    tenue: 'Tenues', calendrier: 'Agenda', 'codex-open': 'Fiches de Manger',
+    tenue: 'Tenues', calendrier: 'Agenda',
     tirage: 'Idées tirées', 'humeur-tire': 'Humeurs proposées', humeur: 'Moments vécus'
   };
   const PHOTO_FAM = {
-    activite: 'activite', etablissement: 'restaurant', aliment: 'grocery shelf food',
+    activite: 'activite', aliment: 'grocery shelf food',
     cadeau: 'gift wrapped present', media: 'cinema seats screen', meal: 'plate of food',
-    tenue: 'clothing rack', calendrier: 'calendar planning', 'codex-open': 'cuisine',
+    tenue: 'clothing rack', calendrier: 'calendar planning',
     tirage: 'activite', 'humeur-tire': 'friends outdoors', humeur: 'friends outdoors'
   };
 
   function ouvrirHistorique() {
-    const h = Store.history(null, 200);
+    /* Les fiches ouvertes (anciennes versions) et la famille
+       « etablissement », jamais écrite, ne sont pas des moments. */
+    const h = Store.history(null, 260).filter((x) => x.kind !== 'codex-open' && x.kind !== 'etablissement').slice(0, 200);
     if (!h.length) {
       Cartes.ouvrir({
         tete: Cartes.tete('Mon historique', 'Rien encore', ['#6B5330', '#A98A55'], 'refaire'),

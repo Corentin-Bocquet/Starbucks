@@ -932,6 +932,12 @@
     applyTheme();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
+    /* Les caches datés (bons plans, événements, analyses du jour)
+       ne s'accumulent plus : au-delà de 14 jours, ils partent. */
+    if (Store.purger) ['bp:', 'events:', 'analysis.', 'reste.', 'ferme.'].forEach((p) => {
+      try { Store.purger(p, 14); } catch (e) { console.warn('[EVER] purge', p, e); }
+    });
+
     seedOnce();
     renderTopbar();
     renderTabbar();
@@ -992,7 +998,7 @@
     document.documentElement.classList.add('ready');
   }
 
-  global.App = { boot, go, register, route, setTitle, retour, syncSegment, resoudre,
+  global.App = { boot, go, register, route, setTitle, retour, syncSegment, resoudre, ouvrirDans,
     UNIVERS, TABS: UNIVERS, DEST,
     /* L'ancien hub n'existe plus : la loupe le remplace. */
     openHub: openRecherche, openRecherche, applyTheme, seedOnce, dedoublonnerDepart,

@@ -1,0 +1,84 @@
+/* ============================================================
+   EVER 14 : zone coque (Aujourd'hui, brief, Moi)
+   Fusionné dans components.css par l'assemblage.
+   ============================================================ */
+
+/* ---------- Gestes : 3 à 6 ronds (N7) ---------- */
+.auj-gestes[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.auj-gestes[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.auj-gestes[data-n="6"] { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.auj-gestes[data-n="5"] .iconbtn { width: 54px; height: 54px; }
+.auj-gestes[data-n="6"] .iconbtn { width: 50px; height: 50px; }
+.auj-gestes[data-n="6"] .iconbtn svg { width: 21px; height: 21px; }
+.auj-gestes[data-n="5"] small,
+.auj-gestes[data-n="6"] small { font-size: 11px; white-space: normal; text-align: center; line-height: 1.2; }
+
+/* ---------- Cartes de moment (N1) ----------
+   Le verre des cartes d'Aujourd'hui, une action au plus, un ✕
+   discret qui masque la carte pour la journée. */
+.auj-moments { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.auj-moments > .panel.auj-carte + .panel.auj-carte { margin-top: 0; }
+.panel.auj-moment {
+  flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 10px 12px 14px;
+  transition: opacity var(--d-fast) ease, transform var(--d-fast) var(--spring);
+}
+.auj-moment-ligne { display: flex; align-items: center; gap: 8px; }
+.auj-moment-bas { padding-left: 60px; display: flex; }
+.panel.auj-moment.part { opacity: 0; transform: scale(.97); }
+.auj-moment-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px;
+  background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.auj-moment-main:active { opacity: .75; }
+.auj-moment-main .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.auj-moment-main .tx b { font-size: 15px; }
+.auj-moment-main .auj-sous { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.auj-moment-act { flex: none; }
+.iconbtn.auj-moment-x {
+  width: 30px; height: 30px; align-self: flex-start; color: var(--muted);
+  background: transparent; box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.iconbtn.auj-moment-x svg { width: 13px; height: 13px; }
+
+/* « Ce soir » : deux moitiés, chacune ouvre sa fiche. */
+.panel.auj-moment.soir { flex-direction: column; align-items: stretch; gap: 10px; }
+.auj-moment-tete { display: flex; align-items: center; gap: 12px; }
+.auj-moment-tete .auj-ic { width: 36px; height: 36px; border-radius: 12px; }
+.auj-moment-tete .tx { flex: 1; min-width: 0; }
+.auj-moment-tete .tx small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.auj-moities { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.auj-moitie {
+  display: flex; align-items: flex-start; gap: 10px; min-width: 0; text-align: left;
+  padding: 10px; border-radius: 16px; border: 0; font: inherit; color: var(--ink); cursor: pointer;
+  background: color-mix(in srgb, var(--surface-3) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.auj-moitie:active { transform: scale(.98); }
+.auj-moitie-ic { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; box-shadow: inset 0 0 0 1px var(--hairline); }
+.auj-moitie-ic svg { width: 16px; height: 16px; }
+.auj-moitie .tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.auj-moitie .tx b { font-size: 14px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.auj-moitie .auj-sous { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Humeur basse : la proposition (C16) ---------- */
+.auj-lien { margin: 14px 0 10px; }
+
+/* ---------- Bilan du dimanche (N2) ---------- */
+.auj-semaine .mdesc { margin-bottom: 14px; }
+
+/* ---------- Brief : « Je prends » (C13) ---------- */
+.brief-prendre { align-self: flex-start; margin-top: 8px; gap: 6px; }
+.brief-prendre svg { width: 14px; height: 14px; }
+.brief-it-tx > .brief-pris {
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 6px;
+  font-size: 12.5px; font-weight: 650; color: var(--muted);
+}
+.brief-pris svg { width: 14px; height: 14px; }
+
+/* ---------- Moi : favoris et gestes (N6, N7) ---------- */
+.moi-favoris .ftitre:first-of-type { margin-top: 6px; }
+.moi-gestes h2 { font-size: 22px; }
+.moi-gestes .mdesc { margin-top: 6px; margin-bottom: 14px; }
+.moi-gestes .ftitre { margin-top: 16px; }
+.moi-geste { gap: 10px; }
+.moi-geste .switch[aria-disabled="true"] { opacity: .45; }

@@ -7,7 +7,9 @@
 
      Couche 1, sans IA, tout de suite :
        météo et tenue, ta forme (bilan, kcal et eau restantes),
-       crypto (CoinGecko, sans clé), tes proches à J-14.
+       crypto (CoinGecko, sans clé), tes proches à J-14 (avec la
+       première idée de « Sa liste »), « Il y a X ans » (Wikimedia,
+       sans clé, masqué hors ligne).
 
      Couche 2, avec l'IA, un seul appel groupé par jour :
        le fait prouvé, la leçon (5 domaines en rotation), les
@@ -19,6 +21,7 @@
 
    Stockage :
      brief.<date>   le brief IA du jour (local, 8 jours gardés) ;
+     brief.histoire.<date>  l'événement « Il y a X ans » du jour (local) ;
      briefHistory   les titres déjà envoyés (anti-répétition) ;
      briefReponses  les réponses aux questions de la leçon ;
      briefConfig    sections actives, ordre, domaines ;
@@ -33,6 +36,7 @@
     { id: 'proches', nom: 'Tes proches',           icon: 'gift',     teinte: 'rose',   ia: false },
     { id: 'fait',    nom: 'Le fait prouvé du jour', icon: 'sparkle', teinte: 'violet', ia: true },
     { id: 'lecon',   nom: 'Leçon du jour',         icon: 'book',     teinte: 'ambre',  ia: true },
+    { id: 'histoire', nom: 'Il y a X ans',         icon: 'clock',    teinte: 'ambre',  ia: false },
     { id: 'marches', nom: 'Marchés',               icon: 'chart',    teinte: 'menthe', ia: true },
     { id: 'monde',   nom: 'Monde',                 icon: 'flag',     teinte: 'bleu',   ia: true },
     { id: 'soir',    nom: 'Ce soir',               icon: 'moon',     teinte: 'nuit',   ia: true },
@@ -61,6 +65,7 @@
   const jour = () => UI.day.today();
   const cle = (d) => 'brief.' + d;
   const esc = (s) => UI.esc(s == null ? '' : String(s));
+  const sansAccent = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   /* Le tiret cadratin n'a pas sa place dans l'app, même s'il vient
      de l'IA. */
   const propre = (s) => String(s == null ? '' : s).replace(/\s*\u2014\s*/g, ', ').replace(/\s+/g, ' ').trim()
@@ -155,8 +160,8 @@
     try {
       Object.keys(localStorage).forEach((k) => {
         if (k.indexOf(pre) !== 0) return;
-        const d = k.slice(pre.length);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d < limite) localStorage.removeItem(k);
+        const m = k.slice(pre.length).match(/(\d{4}-\d{2}-\d{2})$/);
+        if (m && m[1] < limite) localStorage.removeItem(k);
       });
     } catch (e) {}
   }
@@ -168,7 +173,7 @@
   /* ============================================================
      Couche 1 : sans IA
      ============================================================ */
-  let c1 = { wx: null, crypto: null, pret: false };
+  let c1 = { wx: null, crypto: null, histoire: null, pret: false };
   let c1Vol = null;
 
   function avecDelai(p, ms) {
@@ -205,15 +210,63 @@
     } finally { clearTimeout(t); }
   }
 
-  /* Météo et crypto en parallèle : l'une ne retient pas l'autre. */
+  /* ---------- Il y a X ans (N13) ----------
+     L'API publique « On this day » de Wikimedia, sans clé. Un seul
+     appel par jour, gardé dans `brief.histoire.<date>` (local) ;
+     hors ligne ou en échec, la section se masque. */
+  let histoireKO = 0;
+  async function histoire() {
+    const d = jour();
+    const k = 'brief.histoire.' + d;
+    const memo = Store.get(k, null);
+    if (memo) return memo;
+    if (navigator.onLine === false || Date.now() - histoireKO < 30 * 60e3) return null;
+    const [y, m, j] = d.split('-');
+    const ctl = global.AbortController ? new AbortController() : null;
+    const t = setTimeout(() => { if (ctl) ctl.abort(); }, 6000);
+    try {
+      const r = await fetch('https://api.wikimedia.org/feed/v1/wikipedia/fr/onthisday/selected/' + m + '/' + j,
+        Object.assign({ headers: { 'Accept': 'application/json' } }, ctl ? { signal: ctl.signal } : {}));
+      if (!r.ok) throw new Error('wikimedia');
+      const data = await r.json();
+      const an = Number(y);
+      const liste = (data && Array.isArray(data.selected) ? data.selected : [])
+        .filter((e) => e && e.text && isFinite(e.year) && e.year < an);
+      if (!liste.length) throw new Error('wikimedia');
+      /* Un anniversaire rond d'abord (100, 50, 25, 10 ans), sinon le
+         premier de la sélection du jour. */
+      const rond = (e) => { const n = an - e.year; return n % 100 === 0 ? 4 : n % 50 === 0 ? 3 : n % 25 === 0 ? 2 : n % 10 === 0 ? 1 : 0; };
+      const e = liste.slice().sort((a, b) => rond(b) - rond(a))[0];
+      const page = Array.isArray(e.pages) && e.pages[0] ? e.pages[0] : null;
+      const url = page && page.content_urls && (page.content_urls.mobile || page.content_urls.desktop) ? (page.content_urls.mobile || page.content_urls.desktop).page : '';
+      const n = an - e.year;
+      const out = { at: Date.now(), annee: e.year, ans: n, texte: propre(e.text).slice(0, 400), source: url ? String(url) : 'Wikipédia' };
+      Store.set(k, out);
+      return out;
+    } catch (err) {
+      histoireKO = Date.now();
+      return null;
+    } finally { clearTimeout(t); }
+  }
+
+  function sectionHistoire() {
+    const h = c1.histoire;
+    if (!h || navigator.onLine === false && !h.texte) return { etat: c1.pret ? 'vide' : 'attente', items: [] };
+    return { etat: 'ok', titre: 'Il y a ' + h.ans + ' ans', items: [{ titre: String(h.annee), texte: h.texte, source: h.source }] };
+  }
+
+  /* Météo, crypto et « Il y a X ans » en parallèle : l'un ne retient
+     pas l'autre. */
   function chargerCouche1() {
     if (c1Vol) return c1Vol;
     c1Vol = (async () => {
-      const [wx, cr] = await Promise.allSettled([
+      const [wx, cr, hi] = await Promise.allSettled([
         Store.get('useWeather', true) && global.Ctx ? avecDelai(Ctx.weather(), 5000) : Promise.resolve(null),
-        crypto()
+        crypto(),
+        actives().indexOf('histoire') >= 0 ? histoire() : Promise.resolve(null)
       ]);
-      c1 = { wx: wx.status === 'fulfilled' ? wx.value : null, crypto: cr.status === 'fulfilled' ? cr.value : null, pret: true };
+      c1 = { wx: wx.status === 'fulfilled' ? wx.value : null, crypto: cr.status === 'fulfilled' ? cr.value : null,
+        histoire: hi.status === 'fulfilled' ? hi.value : null, pret: true };
       c1Vol = null;
       signaler();
       return c1;
@@ -247,6 +300,18 @@
     return { etat: items.length ? 'ok' : (c1.pret ? 'vide' : 'attente'), items: items };
   }
 
+  /* C4 : l'objectif ajusté par la séance du jour, jamais enregistré. */
+  function objectifDuJour(d) {
+    const base = Food.goals();
+    if (base.sport !== false && typeof Food.objectifJour === 'function') {
+      try {
+        const o = Food.objectifJour(d);
+        if (o && isFinite(o.kcal)) return { kcal: o.kcal, water: isFinite(o.water) ? o.water : base.water, bonus: o.bonus || null };
+      } catch (e) {}
+    }
+    return { kcal: base.kcal, water: base.water, bonus: null };
+  }
+
   function sectionForme() {
     if (!global.Food || !Food.goals) return { etat: 'vide', items: [] };
     const items = [];
@@ -273,41 +338,68 @@
           items.push({ titre: 'RAS', texte: propre(B.titre) || 'Ta semaine est dans les clous.', lien: '#/forme/sante' });
         }
       }
-      const d = jour(), g = Food.goals();
+      const d = jour(), g = objectifDuJour(d);
       const mange = Food.totals(Food.entries(d)).kcal || 0;
       const reste = Math.round((g.kcal || 2000) - mange);
-      const eau = Food.water ? Food.water() : Store.get('water.' + d, 0);
+      const eau = Food.water ? Food.water(d) : Store.get('water.' + d, 0);
       const eauReste = Math.max(0, (g.water || 2500) - (eau || 0));
       const litres = (Math.round(eauReste / 100) / 10).toLocaleString('fr-FR') + ' L';
       const n = (v) => UI.fmt.n(v).replace(/\u202f/g, '\u00a0');
       items.push({ titre: reste >= 0 ? 'Il te reste ' + n(reste) + ' kcal' : n(-reste) + ' kcal au-dessus',
-        texte: eauReste > 0 ? 'Et ' + litres + ' d\'eau à boire.' : 'Ton objectif d\'eau est atteint.', lien: '#/forme/alimentation' });
+        texte: (eauReste > 0 ? 'Et ' + litres + ' d\'eau à boire.' : 'Ton objectif d\'eau est atteint.') +
+          (g.bonus && g.bonus.kcal ? ' Objectif du jour : +' + n(g.bonus.kcal) + ' kcal (' + propre(g.bonus.raison || 'séance') + ').' : ''),
+        lien: '#/forme/alimentation' });
     } catch (e) {}
     return { etat: items.length ? 'ok' : 'vide', items: items };
   }
 
+  /* Les proches à J-`jours` ou moins. Forme du contrat
+     Gifts.prochains (zone Sortir) : quand Cadeaux l'expose, c'est lui
+     qui fait foi (avec « Sa liste ») ; sinon le calcul local, sans
+     idées. */
+  function prochainsLocal(jours) {
+    const out = [];
+    const auj = jour();
+    const [y, m, j] = auj.split('-').map(Number);
+    const base = Date.UTC(y, m - 1, j);
+    Store.all('people').forEach((p) => {
+      const dt = String(p.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !p.nom) return;
+      const mm = Number(dt.slice(5, 7));
+      let jj = Number(dt.slice(8, 10));
+      /* Un 29 février fêté le 28 les années sans. */
+      const jourValide = (an) => (mm === 2 && jj === 29 && !(an % 4 === 0 && (an % 100 !== 0 || an % 400 === 0))) ? 28 : jj;
+      let cible = Date.UTC(y, mm - 1, jourValide(y));
+      if (cible < base) cible = Date.UTC(y + 1, mm - 1, jourValide(y + 1));
+      const ecart = Math.round((cible - base) / 864e5);
+      if (ecart > (jours == null ? 14 : jours)) return;
+      out.push({ id: p.id, nom: p.nom, relation: p.relation || '', photo: p.photo || null, photoUrl: p.photoUrl || null,
+        jours: ecart, le: new Date(cible).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
+        idees: [], hash: '#/sortir/cadeaux/' + encodeURIComponent(p.id) });
+    });
+    return out.sort((a, b) => a.jours - b.jours);
+  }
+  function prochains(jours) {
+    if (global.Gifts && typeof Gifts.prochains === 'function') {
+      try {
+        const l = Gifts.prochains(jours == null ? 14 : jours);
+        if (Array.isArray(l)) return l.filter((p) => p && p.nom && isFinite(p.jours));
+      } catch (e) { console.warn('[EVER] Gifts.prochains', e); }
+    }
+    try { return prochainsLocal(jours); } catch (e) { return []; }
+  }
+  const quandProche = (n) => (n === 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : 'dans ' + n + ' jours');
+
   function sectionProches() {
-    const items = [];
-    try {
-      const auj = jour();
-      const [y, m, j] = auj.split('-').map(Number);
-      const base = Date.UTC(y, m - 1, j);
-      Store.all('people').forEach((p) => {
-        const dt = String(p.date || '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !p.nom) return;
-        const mm = Number(dt.slice(5, 7)), jj = Number(dt.slice(8, 10));
-        let cible = Date.UTC(y, mm - 1, jj);
-        if (cible < base) cible = Date.UTC(y + 1, mm - 1, jj);
-        const ecart = Math.round((cible - base) / 864e5);
-        if (ecart > 14) return;
-        const quand = ecart === 0 ? 'aujourd\'hui' : ecart === 1 ? 'demain' : 'dans ' + ecart + ' jours';
-        const le = new Date(cible).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-        items.push({ ecart: ecart, titre: p.nom + ' · ' + quand, apercu: 'Pense à ' + p.nom + ' : c\'est ' + quand,
-          texte: 'Sa date importante, le ' + le + '. ' + (ecart <= 3 ? 'C\'est le moment de penser au cadeau.' : 'Tu as le temps de trouver une idée.'),
-          lien: '#/sortir/cadeaux/' + encodeURIComponent(p.id) });
-      });
-    } catch (e) {}
-    items.sort((a, b) => a.ecart - b.ecart);
+    const items = prochains(14).map((p) => {
+      const quand = quandProche(p.jours);
+      const idee = p.idees && p.idees[0] && p.idees[0].nom ? p.idees[0].nom : null;
+      return { ecart: p.jours, titre: p.nom + ' · ' + quand, apercu: 'Pense à ' + p.nom + ' : c\'est ' + quand,
+        texte: 'Sa date importante, le ' + p.le + '. ' + (idee
+          ? 'Dans sa liste : ' + idee + '.'
+          : (p.jours <= 3 ? 'C\'est le moment de penser au cadeau.' : 'Tu as le temps de trouver une idée.')),
+        lien: p.hash || '#/sortir/cadeaux/' + encodeURIComponent(p.id) };
+    });
     return { etat: items.length ? 'ok' : 'vide', items: items.slice(0, 3) };
   }
 
@@ -370,8 +462,8 @@
       }
       if (id === 'marches') L.push('- "marches", titre "Marchés" : 2 éléments, titre "CAC 40" puis "S&P 500". texte = dernière clôture et variation, avec le jour de la séance, plus une phrase de lecture. source obligatoire, sinon écris "Chiffre non trouvé" sans aucun nombre. Pas de crypto.');
       if (id === 'monde') L.push('- "monde", titre "Monde" : 3 éléments, titres "France", "États-Unis", "Monde". texte = l\'info qui compte aujourd\'hui, en 1 ou 2 phrases. source.');
-      if (id === 'soir') L.push('- "soir", titre "Ce soir à ' + ville + '" : 1 ou 2 sorties ce soir à ' + ville + ' ou à moins de 30 minutes, de préférence à partir de 19 h (expo, concert, événement). titre = le nom, texte = lieu, heure, prix si connu. source. Rien de fiable ? items vide.');
-      if (id === 'idees') L.push('- "idees", titre "5 idées atypiques" : 5 choses inattendues à faire aujourd\'hui à ' + ville + ', de 30 à 60 minutes chacune, adaptées à la météo et à la saison. titre court, texte = la durée et pourquoi ça vaut le coup.');
+      if (id === 'soir') L.push('- "soir", titre "Ce soir à ' + ville + '" : 1 ou 2 sorties ce soir à ' + ville + ' ou à moins de 30 minutes, de préférence à partir de 19 h (expo, concert, événement). titre = le nom, texte = lieu, heure, prix si connu. heure = HH:MM de début, lieu = le lieu, type = le genre de sortie. source. Rien de fiable ? items vide.');
+      if (id === 'idees') L.push('- "idees", titre "5 idées atypiques" : 5 choses inattendues à faire aujourd\'hui à ' + ville + ', de 30 à 60 minutes chacune, adaptées à la météo et à la saison. titre court, texte = la durée et pourquoi ça vaut le coup. lieu et type si utile.');
     });
     if (deja.length) L.push('Déjà traités, à ne jamais répéter (ni le même sujet, ni la même étude) : ' + deja.join(' | '));
     return L.join('\n');
@@ -383,7 +475,10 @@
       titre: T.str('Titre court'),
       texte: T.str('Une ou deux phrases'),
       source: T.str('Nom du site ou URL, vide si aucune'),
-      application: T.str('Pour "fait" : l\'application en une ligne')
+      application: T.str('Pour "fait" : l\'application en une ligne'),
+      heure: T.str('Pour "soir" et "idees" : heure de début HH:MM, vide si inconnue'),
+      lieu: T.str('Pour "soir" et "idees" : le lieu ou l\'adresse, vide si aucun'),
+      type: T.str('Pour "soir" et "idees" : un mot parmi restaurant, bar, apero, concert, expo, vernissage, cinema, theatre, spectacle, sport, balade, atelier, marche, autre')
     }, ['titre', 'texte']);
     const section = T.obj({
       id: T.enu(ids, 'Identifiant de la section'),
@@ -413,6 +508,14 @@
         if (src && !/^(aucune?|n\/?a|non|none|-)$/i.test(src)) o.source = src;
         const app = propre(it.application).slice(0, 220);
         if (app && id === 'fait') o.application = app;
+        if (id === 'soir' || id === 'idees') {
+          const h = String(it.heure || '').match(/^(\d{1,2})[:h](\d{2})$/);
+          if (h && Number(h[1]) < 24 && Number(h[2]) < 60) o.heure = ('0' + Number(h[1])).slice(-2) + ':' + h[2];
+          const lieu = propre(it.lieu).slice(0, 140);
+          if (lieu) o.lieu = lieu;
+          const type = sansAccent(it.type).replace(/[^a-z]/g, '').slice(0, 20);
+          if (type && type !== 'autre') o.type = type;
+        }
         return o;
       }).filter(Boolean).slice(0, max);
       const o = { id: id, titre: PAR_ID[id].nom, items: items };
@@ -505,6 +608,7 @@
       if (id === 'meteo') s = sectionMeteo();
       else if (id === 'forme') s = sectionForme();
       else if (id === 'proches') s = sectionProches();
+      else if (id === 'histoire') s = sectionHistoire();
       else s = sectionIA(id);
       if (id === 'marches') {
         s = Object.assign({}, s, { crypto: c1.crypto && c1.crypto.data ? c1.crypto : null });
@@ -590,9 +694,48 @@
         (it.application ? '<span class="brief-appli">' + Icon('next', 13) + esc(it.application) + '</span>' : '') +
         (it.note ? '<em class="brief-note">' + esc(it.note) + '</em>' : '') +
         ((it.source || nonVerifie) ? '<span class="brief-pied-it">' + (it.source ? source(it.source) : '<span class="brief-nv">non vérifié</span>') + '</span>' : '') +
+        (prenable(s) && !it.lien ? (it.pris
+          ? '<span class="brief-pris">' + Icon('check', 14) + 'Dans ton agenda</span>'
+          : '<button class="btn sm brief-prendre" data-prendre="' + UI.attr(s.id + ':' + i) + '" aria-label="' + UI.attr('Je prends : ' + (it.titre || '')) + '">' + Icon('calendar', 14) + 'Je prends</button>') : '') +
       '</span>' +
       (it.lien ? '<span class="brief-chev">' + Icon('next', 14) + '</span>' : '') +
       '</' + tag + '>';
+  }
+
+  /* C13 : une sortie de « Ce soir » ou des 5 idées se pose dans
+     l'agenda d'un toucher. Seulement pour le brief du jour (une idée
+     de la veille n'a plus d'heure). */
+  const prenable = (s) => (s.id === 'soir' || s.id === 'idees') && s.etat === 'ok' && !!(global.Cal && Cal.add);
+  function heureDe(it, secId) {
+    if (it.heure) return it.heure;
+    const m = String(it.texte || '').match(/\b(\d{1,2})\s?(?:h|:)\s?(\d{2})?\b/);
+    if (m && Number(m[1]) < 24) return ('0' + Number(m[1])).slice(-2) + ':' + (m[2] || '00');
+    if (secId === 'soir') return '19:00';
+    /* Une idée de la journée : la prochaine demi-heure. */
+    const d = new Date(Date.now() + 30 * 60e3);
+    const min = d.getMinutes() < 30 ? 30 : 0;
+    if (min === 0) d.setHours(d.getHours() + 1);
+    return ('0' + d.getHours()).slice(-2) + ':' + (min ? '30' : '00');
+  }
+  async function prendre(secId, i) {
+    const d = jour();
+    const b = lire(d);
+    const s = b && Array.isArray(b.sections) ? b.sections.find((x) => x.id === secId) : null;
+    const it = s && s.items ? s.items[i] : null;
+    if (!it || !global.Cal || !Cal.add) return;
+    UI.haptic('light');
+    const duree = secId === 'soir' ? 120 : (Number((String(it.texte || '').match(/(\d{2,3})\s?min/) || [])[1]) || 60);
+    const ev = { title: it.titre, date: d, time: heureDe(it, secId), minutes: duree, location: it.lieu || '',
+      kind: 'activite', ref: { mod: 'brief', id: secId + ':' + i } };
+    if (it.type) ev.sous = it.type;
+    let fait = null;
+    try { fait = await Cal.add(ev); } catch (e) { console.warn('[EVER] agenda', e); fait = null; }
+    if (!fait) return;
+    const b2 = lire(d);
+    const s2 = b2 && Array.isArray(b2.sections) ? b2.sections.find((x) => x.id === secId) : null;
+    if (s2 && s2.items[i]) { s2.items[i].pris = true; Store.set(cle(d), b2); }
+    UI.haptic('success');
+    signaler();
   }
 
   function htmlCrypto(c) {
@@ -736,6 +879,11 @@
         UI.toast(m || 'Le brief n\'a pas pu se mettre à jour.');
       }
     };
+    sh.querySelectorAll('[data-prendre]').forEach((b) => b.onclick = (ev) => {
+      ev.stopPropagation();
+      const [secId, i] = b.dataset.prendre.split(':');
+      prendre(secId, Number(i));
+    });
     const aff = sh.querySelector('[data-affiche]');
     if (aff) aff.onclick = () => { UI.haptic('light'); affiche(); };
     const regl = sh.querySelector('[data-regler]');
@@ -931,7 +1079,7 @@
     preparer, ouvrir, generer, apercu, sections, on,
     etat: () => etatJour(jour()),
     config, setConfig, domaineDuJour,
-    historique, oublier, importer, reponses, repondre,
+    historique, oublier, importer, reponses, repondre, prochains,
     reglerSections, reglerDomaines, reinitialiser, importerSujets,
     affiche,
     /* Pour les tests et le diagnostic */

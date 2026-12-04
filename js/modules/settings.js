@@ -136,6 +136,9 @@
         '<div class="list">' +
           row('flame', 'Calories', UI.fmt.n(g.kcal) + ' kcal', 'goalsFood') +
           row('activity', 'Protéines', UI.fmt.n(g.prot) + ' g', 'goalsFood') +
+          '<button class="rowitem" data-act="sportAjuste" role="switch" aria-checked="' + (g.sport !== false) + '">' + ico('dumbbell') +
+            '<span class="tx"><b>Ajuster selon mon sport</b><small>Une séance notée ajoute ses calories et de l\'eau à l\'objectif du jour</small></span>' +
+            '<span class="switch ' + (g.sport !== false ? 'on' : '') + '"></span></button>' +
           row('steps', 'Pas', UI.fmt.n(hg.steps), 'goalsHealth') +
           row('moon', 'Sommeil', UI.fmt.dur(hg.sleep), 'goalsHealth') +
         '</div>' +
@@ -576,6 +579,13 @@
 
     /* --- Apparence --- */
     weather: () => { Store.set('useWeather', !Store.get('useWeather', true)); render(); },
+    /* L'objectif de base garde sa valeur : seul l'interrupteur change.
+       Food.objectifJour n'est jamais enregistré ici. */
+    sportAjuste: () => {
+      const base = Store.get('nutriGoals', {}) || {};
+      Store.set('nutriGoals', Object.assign({}, base, { sport: base.sport === false }));
+      UI.haptic('toggle'); render();
+    },
     haptics: () => { Store.set('haptics', !Store.get('haptics', true)); UI.haptic('toggle'); render(); },
     sound: () => {
       const next = !Store.get('sound', false);

@@ -4,8 +4,10 @@
    L'espace de la bulle avatar (docs/DESIGN.md, §1.5). Une page de
    niveau 2, rangée comme les Réglages d'iOS, en verre neutre :
      - l'en-tête du compte (ou « Se connecter ») ;
-     - Toi : Progression (ex-Paliers), Partage et listes (ex-Profils) ;
-     - Réglages : les sections existantes de la page Réglages ;
+     - Toi : Progression (ex-Paliers), Mes favoris (un index qui
+       renvoie aux écrans propriétaires), Partage et listes ;
+     - Réglages : les sections existantes de la page Réglages, et
+       Accueil et gestes (les gestes ronds d'Aujourd'hui) ;
      - Aide.
    Chaque ligne porte une ligne de résumé grise : on sait ce qu'il
    y a derrière avant d'ouvrir. Aucune donnée ne vit ici.
@@ -84,6 +86,8 @@
       groupe('Toi', [
         { t: 'Progression', s: rang ? rang.nom + ' · ' + UI.fmt.n(s.xp || 0) + ' XP' : 'Paliers, quêtes et ligue',
           icon: 'trophy', go: '#/moi/paliers', mots: 'paliers stats quetes ligue six tasses rang xp' },
+        { t: 'Mes favoris', s: resumeFavoris(), icon: 'star', act: 'favoris',
+          mots: 'favoris coeur etoile boissons cocktails recettes plats idees adresses films tenues cadeaux' },
         { t: 'Partage et listes', s: u ? 'Listes partagées, code d\'invitation' + (proches ? ' · ' + pluriel(proches, 'proche', 'proches') : '')
             : 'Connecte-toi pour partager des listes',
           icon: 'users', go: '#/moi/profils', mots: 'profils partage listes code rejoindre proches' }
@@ -95,6 +99,8 @@
           icon: 'sparkle', go: '#/moi/reglages/ia', mots: 'ia gemini cle tmdb agenda icones portrait' },
         { t: 'Objectifs', s: UI.fmt.n(g.kcal || 0) + ' kcal · ' + UI.fmt.n(hg.steps || 0) + ' pas',
           icon: 'target', go: '#/moi/reglages/objectifs', mots: 'calories proteines pas sommeil' },
+        { t: 'Accueil et gestes', s: resumeGestes(), icon: 'home', act: 'gestes',
+          mots: 'aujourd hui gestes raccourcis eau verre cafe seance tenue humeur repas accueil' },
         { t: 'Brief du jour', s: resumeBrief(),
           icon: 'book', go: '#/moi/reglages/brief', mots: 'newsletter lecon fait prouve marches sections anti repetition' },
         { t: 'Apparence', s: theme + ', cartes, vibrations, sons',
@@ -151,7 +157,147 @@
     } catch (e) { return 'Sections, leçon, anti-répétition'; }
   }
 
+  /* ============================================================
+     Mes favoris (N6)
+
+     Un index, pas un écran en double : chaque univers rend ses
+     favoris (`<Module>.favoris()`, forme commune
+     { type, id, nom, sous, icon, ouvrir }) et chaque ligne ouvre la
+     fiche dans l'écran propriétaire, comme la loupe.
+     ============================================================ */
+  const SOURCES_FAV = [
+    ['Codex', 'Manger'], ['FoodRoulette', 'Délices'], ['Activities', 'Sortir'],
+    ['Media', 'Films et séries'], ['Gifts', 'Idées cadeaux'], ['Outfits', 'Tenues']
+  ];
+  const GROUPES_FAV = {
+    sb: 'Boissons', ck: 'Cocktails', mm: 'Recettes', cafe: 'Boissons', boisson: 'Boissons', cocktail: 'Cocktails', recette: 'Recettes',
+    food: 'Plats', plat: 'Plats', activity: 'Idées de sortie', activite: 'Idées de sortie', place: 'Adresses', adresse: 'Adresses',
+    media: 'Films et séries', film: 'Films et séries', serie: 'Films et séries', gift: 'Idées cadeaux', cadeau: 'Idées cadeaux',
+    outfit: 'Tenues', tenue: 'Tenues'
+  };
+  function favoris() {
+    const groupes = [];
+    SOURCES_FAV.forEach(([mod, defaut]) => {
+      const M = global[mod];
+      if (!M || typeof M.favoris !== 'function') return;
+      let l = [];
+      try { l = M.favoris() || []; } catch (e) { console.warn('[EVER] favoris', mod, e); l = []; }
+      if (!Array.isArray(l)) return;
+      l.filter((x) => x && x.nom).forEach((x) => {
+        const nom = GROUPES_FAV[x.type] || defaut;
+        let g = groupes.find((y) => y.nom === nom);
+        if (!g) { g = { nom: nom, items: [] }; groupes.push(g); }
+        g.items.push(x);
+      });
+    });
+    return groupes;
+  }
+  function resumeFavoris() {
+    const n = favoris().reduce((a, g) => a + g.items.length, 0);
+    return n ? pluriel(n, 'favori', 'favoris') + ', par univers' : 'Étoiles et cœurs, par univers';
+  }
+  function ouvrirFavoris() {
+    const groupes = favoris();
+    const tous = [];
+    const corps = groupes.length
+      ? groupes.map((g) => '<h4 class="ftitre">' + UI.esc(g.nom) + ' · ' + g.items.length + '</h4>' +
+          '<div class="list">' + g.items.map((x) => {
+            const i = tous.push(x) - 1;
+            return '<button class="rowitem" data-fav="' + i + '"><span class="ic neutre">' + Icon(x.icon || 'star', 17) + '</span>' +
+              '<span class="tx"><b>' + UI.esc(x.nom) + '</b>' + (x.sous ? '<small>' + UI.esc(x.sous) + '</small>' : '') + '</span>' +
+              '<span class="rt">' + Icon('next', 15) + '</span></button>';
+          }).join('') + '</div>').join('')
+      : UI.empty('star', 'Aucun favori pour l\'instant', 'Touche l\'étoile ou le cœur d\'une boisson, d\'une idée, d\'un film ou d\'une tenue : il se range ici.');
+    UI.openSheet('<div class="mbody moi-favoris">' +
+      '<h2 style="font-size:22px;margin-bottom:4px">Mes favoris</h2>' +
+      '<p class="mdesc">Chaque favori s\'ouvre dans son univers.</p>' + corps + '</div>', {
+      onMount: (sh) => sh.querySelectorAll('[data-fav]').forEach((b) => b.onclick = () => {
+        const x = tous[Number(b.dataset.fav)];
+        if (!x) return;
+        UI.haptic('light');
+        UI.closeSheet();
+        setTimeout(() => { try { if (typeof x.ouvrir === 'function') x.ouvrir(); } catch (e) { console.error(e); } }, 200);
+      })
+    });
+  }
+
+  /* ============================================================
+     Accueil et gestes (N7)
+
+     Choisir et ranger 4 à 6 gestes ronds d'Aujourd'hui, et la
+     taille du verre d'eau. Réglage `accueilGestes` : { ids, verre }.
+     ============================================================ */
+  function resumeGestes() {
+    if (!global.Today || !Today.accueil) return 'Les gestes ronds d\'Aujourd\'hui';
+    const a = Today.accueil();
+    return a.ids.length + ' gestes · verre de ' + a.verre + ' ml';
+  }
+  function reglerGestes() {
+    if (!global.Today || !Today.accueil) return;
+    const G = Today.GESTES;
+    let a = Today.accueil();
+    const sauver = () => Store.set('accueilGestes', { ids: a.ids.slice(), verre: a.verre });
+    const nomDe = (id) => (typeof G[id].nom === 'function' ? 'Eau' : G[id].nom);
+    const dessiner = () => {
+      const actifs = a.ids, autres = Today.GESTES_ORDRE.filter((id) => actifs.indexOf(id) < 0);
+      const ligne = (id, i) => {
+        const on = i >= 0;
+        const note = id === 'cafe' && !Today.cafeConnu() ? 'Dès qu\'un café habituel est connu' : G[id].desc;
+        return '<div class="rowitem moi-geste">' +
+          '<span class="ic neutre">' + Icon(G[id].icon, 17) + '</span>' +
+          '<span class="tx"><b>' + UI.esc(nomDe(id)) + '</b><small>' + UI.esc(note) + '</small></span>' +
+          (on ? '<span class="brief-regl-ord">' +
+            '<button class="iconbtn" data-haut="' + id + '" aria-label="Monter ' + UI.attr(nomDe(id)) + '"' + (i === 0 ? ' disabled' : '') + '>' + Icon('back', 15) + '</button>' +
+            '<button class="iconbtn" data-bas="' + id + '" aria-label="Descendre ' + UI.attr(nomDe(id)) + '"' + (i === actifs.length - 1 ? ' disabled' : '') + '>' + Icon('next', 15) + '</button>' +
+          '</span>' : '') +
+          '<button class="switch' + (on ? ' on' : '') + '" data-bascule="' + id + '" role="switch" aria-checked="' + on + '" aria-label="' + UI.attr(nomDe(id)) + '"' +
+            ((on && actifs.length <= 4) || (!on && actifs.length >= 6) ? ' aria-disabled="true"' : '') + '></button>' +
+        '</div>';
+      };
+      return '<div class="mbody moi-gestes">' +
+        '<h2>Accueil et gestes</h2>' +
+        '<p class="mdesc">Les gestes ronds d\'Aujourd\'hui, de 4 à 6, dans ton ordre.</p>' +
+        '<div class="list">' + actifs.map((id, i) => ligne(id, i)).join('') + '</div>' +
+        (autres.length ? '<h4 class="ftitre">À ajouter</h4><div class="list">' + autres.map((id) => ligne(id, -1)).join('') + '</div>' : '') +
+        '<h4 class="ftitre">Verre d\'eau</h4>' +
+        '<div class="seg full" role="radiogroup" aria-label="Taille du verre d\'eau">' + [250, 330].map((v) =>
+          '<button type="button" role="radio" data-verre="' + v + '" aria-checked="' + (a.verre === v) + '"' + (a.verre === v ? ' class="on"' : '') + '>' + v + ' ml</button>').join('') + '</div>' +
+        '<button class="btn ghost block" style="margin-top:12px" data-defaut>Gestes par défaut</button>' +
+      '</div>';
+    };
+    const monter = (sh) => {
+      sh.querySelectorAll('[data-bascule]').forEach((b) => b.onclick = () => {
+        const id = b.dataset.bascule, i = a.ids.indexOf(id);
+        if (i >= 0 && a.ids.length <= 4) { UI.toast('Garde au moins 4 gestes'); return; }
+        if (i < 0 && a.ids.length >= 6) { UI.toast('6 gestes au plus'); return; }
+        if (i >= 0) a.ids.splice(i, 1); else a.ids.push(id);
+        sauver(); UI.haptic('light'); redessiner(sh);
+      });
+      const bouger = (id, d) => {
+        const i = a.ids.indexOf(id), j = i + d;
+        if (i < 0 || j < 0 || j >= a.ids.length) return;
+        a.ids.splice(j, 0, a.ids.splice(i, 1)[0]);
+        sauver(); UI.haptic('light'); redessiner(sh);
+      };
+      sh.querySelectorAll('[data-haut]').forEach((b) => b.onclick = () => bouger(b.dataset.haut, -1));
+      sh.querySelectorAll('[data-bas]').forEach((b) => b.onclick = () => bouger(b.dataset.bas, 1));
+      sh.querySelectorAll('[data-verre]').forEach((b) => b.onclick = () => {
+        a.verre = Number(b.dataset.verre); sauver(); UI.haptic('select'); redessiner(sh);
+      });
+      const def = sh.querySelector('[data-defaut]');
+      if (def) def.onclick = () => { a = { ids: Today.GESTES_DEFAUT.slice(), verre: 250 }; sauver(); UI.haptic('light'); redessiner(sh); };
+    };
+    const redessiner = (sh) => {
+      const corps = sh.querySelector('.moi-gestes');
+      if (corps) corps.outerHTML = dessiner();
+      monter(sh);
+    };
+    UI.openSheet(dessiner(), { onMount: monter, onClose: () => { if (root && root.isConnected) render(); } });
+  }
+
   const actions = {
+    favoris: () => { UI.haptic('light'); ouvrirFavoris(); },
+    gestes: () => { UI.haptic('light'); reglerGestes(); },
     visite: () => { UI.haptic('light'); if (global.Today && Today.visite) Today.visite(true); },
     sync: async (b) => {
       b.disabled = true;
@@ -169,5 +315,5 @@
   };
 
   App.register('moi', { mount: mount });
-  global.Moi = { mount };
+  global.Moi = { mount, favoris: ouvrirFavoris, gestes: reglerGestes };
 })(window);
